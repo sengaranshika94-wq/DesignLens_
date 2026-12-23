@@ -3,4 +3,7 @@
 const hosted = process.env.RENDER === "true" && !process.env.CAPTURE_BROWSER
 if (hosted) process.env.PLAYWRIGHT_BROWSERS_PATH ||= "0"
 
+if (hosted && process.platform === "linux")
+    process.env.FONTCONFIG_FILE ||= require("node:path").join(__dirname, "fonts.conf")
+
 module.exports = { hosted }

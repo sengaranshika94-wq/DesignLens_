@@ -133,6 +133,7 @@ export default function AnalyzePage() {
       const batch = both ? pair || { group: crypto.randomUUID() } : null;
       const queue = both ? (batch.desktop ? ['mobile'] : ['desktop', 'mobile']) : [device];
       let queued = Boolean(batch?.queued);
+      let desktopTask = batch?.desktopTask;
       let designId = savedDesignId;
       if (both) setPair(batch);
       for (const current of queue) {
@@ -146,17 +147,31 @@ export default function AnalyzePage() {
           if (!designId) throw new Error('Missing design ID after upload.');
           setSavedDesignId(designId);
         }
+        // Start the second browser capture while Gemini reviews the first image.
+        // Keep the desktop outcome across a mobile retry without submitting twice.
+        if (both && current === 'desktop') {
+          desktopTask = analyzeDesign(designId).then(
+            result => {
+              const id = result?.analysis?._id;
+              const pending = Boolean(result?.queued || !id);
+              setPair(previous => previous?.group === batch.group
+                ? { ...previous, desktop: id || true, queued: pending }
+                : previous);
+              return pending;
+            },
+            () => true, // History exposes failed or interrupted desktop jobs for retry.
+          );
+          setPair({ ...batch, desktop: true, queued: true, desktopTask });
+          setSavedDesignId(null);
+          designId = null;
+          continue;
+        }
+        if (desktopTask) queued = await desktopTask;
         const response = await analyzeDesign(designId);
         const id = response?.analysis?._id;
         queued ||= Boolean(response?.queued);
         if (!id && !response?.queued) throw new Error('Analysis completed but no analysis ID was returned.');
-        if (both && current === 'desktop') {
-          setPair({ ...batch, desktop: id || true, queued });
-          setSavedDesignId(null);
-          designId = null;
-        } else {
-          navigate(queued ? '/history' : '/results/' + id);
-        }
+        navigate(queued ? '/history' : '/results/' + id);
       }
     } catch (err) {
       if (err.response?.status === 404) setSavedDesignId(null);

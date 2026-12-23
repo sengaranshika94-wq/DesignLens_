@@ -50,3 +50,10 @@ test("clipped icons use a visible representative marker and do not duplicate a r
     assert.equal(issues[0].rule, "clipped")
     assert.equal(issues[0].position.x, 3)
 })
+
+test("an AI sub-caption warning does not duplicate measured small text", () => {
+    const { combine } = require("../src/services/cssAudit")
+    const e = { label: "A place for everyday team chat", tag: "small", metrics: { font: 9 }, x: 65, y: 14 }
+    const ai = { title: "Small Sub-caption Text", element: e, position: { x: e.x, y: e.y } }
+    assert.deepEqual(combine([ai], [e]).map(issue => issue.rule), ["font"])
+})

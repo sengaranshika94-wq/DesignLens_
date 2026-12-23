@@ -234,7 +234,7 @@ function checks(elements) {
 function combine(issues, elements, measured = checks(elements)) {
     const visual = []
     const patterns = {
-        font: /(?:small|tiny|undersized) (?:body |footer |navigation )?(?:text|font|type)|font size/i,
+        font: /(?:small|tiny|undersized) (?:(?:body|footer|navigation|sub[- ]?caption|caption|label|metadata) )?(?:text|font|type)|(?:small|tiny|undersized) (?:sub[- ]?)?caption|font size/i,
         gap: /spacing|crowd|cramp|gap/i,
         alignment: /align|offset/i,
     }
