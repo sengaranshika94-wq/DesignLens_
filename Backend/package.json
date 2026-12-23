@@ -22,6 +22,7 @@
   "dependencies": {
     "@google/genai": "^2.19.0",
     "@imagekit/nodejs": "^7.11.0",
+    "axe-core": "^4.14.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -30,9 +31,11 @@
     "express-rate-limit": "^8.7.6",
     "ipaddr.js": "^2.5.0",
     "jsonwebtoken": "^9.0.3",
+    "lighthouse": "^12.8.2",
     "mongoose": "^9.9.4",
     "multer": "^2.3.0",
     "playwright": "^1.66.1",
+    "puppeteer-core": "^24.43.1",
     "sharp": "^0.34.5"
   },
   "devDependencies": {

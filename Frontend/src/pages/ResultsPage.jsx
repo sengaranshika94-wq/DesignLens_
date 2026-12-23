@@ -1,3 +1,5 @@
+import RedesignPreview from '@/components/RedesignPreview';
+import SiteAudit from '@/components/SiteAudit';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -487,6 +489,8 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           </div>
         )}
         <MarkerViewer key={analysis._id} design={analysis.design} markers={analysisMarkers} focusMarker={focusMarker} />
+        {!shared && <RedesignPreview key={'preview-'+analysis._id} analysis={analysis} />}
+        <SiteAudit design={analysis.design} />
 
         {/* =================================================
             SUMMARY
@@ -636,7 +640,9 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           <div className="mb-4">
             <h2 className="text-lg font-semibold text-foreground">AI Findings</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">Issues identified from your uploaded design.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{analysis.issues?.some(item => item.measurement)
+              ? 'CSS measurements supplement the AI scores. Review suggested changes before applying them.'
+              : 'Visual recommendations for this capture.'}</p>
           </div>
 
           {totalIssues === 0 ? (
@@ -693,6 +699,7 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
                               </Button>
                             )}
                             <InsightCard
+                              issue={item}
                               title={item.title || 'Design issue'}
                               explanation={
                                 item.description ||

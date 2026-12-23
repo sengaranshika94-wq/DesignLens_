@@ -26,7 +26,27 @@ Both runs desktop first, then mobile. It uses two capture and analysis requests 
 
 Select a numbered marker or use the findings list to inspect an issue. Zoom, hide pins or step through findings on owner and shared reports. The API stores the source hostname and up to 180 element labels and rectangles alongside the capture. Gemini receives that context with the screenshot. Matched findings highlight the measured element. Other localized findings use estimated positions. Page-wide feedback stays in the findings list without a pin. Public reports can reveal the hostname, screenshot and matched labels.
 
-Capture requires Playwright Chromium or an installed browser selected with `CAPTURE_BROWSER=chrome` or `CAPTURE_BROWSER=msedge`. On Linux, run `npx playwright install --with-deps chromium` from Backend during image setup. Make the browser available to the non-root runtime user with Chromium sandboxing enabled. Isolate capture from private networks and restrict outbound traffic at the network layer. The API checks public destinations and pins resolved addresses for each redirect and resource. It limits capture to one job per process with a 42-second timeout. Pages that depend on cookies, non-GET requests or extensive resources may render incompletely.
+Capture requires Playwright Chromium or an installed browser selected with `CAPTURE_BROWSER=chrome` or `CAPTURE_BROWSER=msedge`. On Linux, run `npx playwright install --with-deps chromium` from Backend during image setup. Make the browser available to the non-root runtime user with Chromium sandboxing enabled. Isolate capture from private networks and restrict outbound traffic at the network layer. The API checks public destinations and pins resolved addresses for each redirect and resource. It limits capture to one job per process with a 100-second timeout. Pages that depend on cookies, non-GET requests or extensive resources may render incompletely.
+
+## CSS evidence and confidence
+
+New URL captures measure visible text and controls. For opaque sRGB text on solid backgrounds, DesignLens checks the screenshot for matching pixels before calculating contrast. The [WCAG contrast targets](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) are 4.5:1 for normal text and 3:1 for large text. Complex or unconfirmed backgrounds are skipped. This sampled check cannot establish site-wide compliance.
+
+Confidence describes the supporting evidence. Level 3 is a calculated contrast finding corroborated by the screenshot. Level 2 is a design suggestion based on measured geometry or a visual recommendation matched to a captured element. Level 1 is visual feedback without an element match. These levels are not probabilities. Small text (under 12 px), tight horizontal gaps (under 8 px between compact flex controls), and vertical center offsets (at least 4 px for similar row controls) are design heuristics. One example per rule is shown. CSS declarations are suggestions to test. The overall and category scores are still model assessments.
+
+Original uploads and earlier snapshots lack CSS measurements. Submit the URL again to collect them. Only the selected findings and evidence appear in shared reports.
+
+## Browser audits and private redesign previews
+
+Fresh URL captures include an axe-core scan of the main document, viewport and overflow measurements, and a Lighthouse lab run. Lighthouse uses a separate sandboxed Chrome instance with only captured resources available. The network is replayed, so timings exclude live network latency. Service workers, blocked requests and dynamic content can affect results. Neither accessibility score guarantees compliance. An unavailable engine is marked separately. Uploads and older captures retain visual analysis without new browser checks.
+
+Owners can choose a design direction in a saved report. Generation uses the original image's top section, recommendations and a palette. Set GEMINI_IMAGE_MODEL for the image model. When image quota or availability prevents generation, the text model can return a structured layout concept. The viewer renders only bounded text and predefined styles. Palette, type and CSS are starter suggestions. The last successful preview stays private on the report and is removed with the design. New generations can incur Gemini charges.
+
+## Compare reports
+
+Select two completed reports in History, including across pages. Compare reports opens the older one first. Swap order reverses the comparison. The comparison includes design scores, issue counts, category deltas and Lighthouse scores available on both reports. Each screenshot scrolls independently. Run a fresh capture after updating a website. Re-analyzing a saved screenshot only repeats the assessment.
+
+Findings are matched one-to-one by normalized category, rule or title, and target tag and label. When several targets have the same label the closest positions are paired first. A missing match can reflect changed wording, layout or coverage. The comparison is private and reads each report through the existing owner check. Sharing one report does not share the comparison.
 
 ## Architecture
 
@@ -44,13 +64,14 @@ All paths below start with `/api`. Send JSON except for screenshot upload. Priva
 | --- | --- | --- |
 | GET | `/health`, `/ready` | Public process and database probes |
 | POST | `/auth/register` | Register with username, email and password |
-| POST | `/auth/login`, `/auth/logout` | Sign in with identifier and password or clear the session cookie |
+| POST | `/auth/login`, `/auth/logout` | Sign in with username or email and password, or revoke the current session and clear its cookie |
 | GET | `/auth/getUser` | Current user |
 | PATCH | `/auth/profile` | Update username and email |
 | POST | `/designs/capture` | JSON `{"url":"https://example.com","title":"Home"}` with optional title, device (desktop or mobile), and captureGroup (UUID shared by two device requests) |
 | POST | `/designs` | Multipart fields `title` and `screenshot` |
 | GET | `/designs`, `/designs/:id` | List owned designs or fetch one |
 | DELETE | `/designs/:id` | Delete a design, its asset and all reports |
+| POST | `/analysis/:id/preview` | Owner only, accepts style balanced, bold or editorial. Returns the cached preview for the same direction. |
 | POST | `/analysis/:designId` | Start or retry analysis. Returns 201 with a report or 202 with `queued` and `retryAt` |
 | DELETE | `/analysis/:designId/retry` | Cancel a queued retry and keep the design |
 | GET | `/analysis/history` | Paged report summaries and unfinished designs |
@@ -68,16 +89,26 @@ Run `npm run lint`, `npm test` and optionally `npm run format` in each app direc
 
 Backend tests run on loopback with mocked providers and Mingo for in-memory aggregation tests. Frontend tests render public and owner views using React’s server renderer. These checks do not use live credentials, exercise installed database indexes or simulate browser clicks.
 
+### Authentication and comparison check
+
+With both servers running, run `node Backend/scripts/live-compare.js --live` from the root with Backend environment variables loaded, or run `node scripts/live-compare.js --live` from Backend to load its .env file. This uses disposable accounts, synthetic reports, Chrome and the configured MongoDB. It checks session return routes, comparison, isolation between users, logout and independent sessions. It does not call Gemini or ImageKit.
+
+Private requests verify the signed token, expiry, account and session ID. Logout stores the session ID and expiration on the account and prunes expired entries. Other sessions on the same account stay active. Older tokens without a session ID require a new login.
+
+### Real website comparisons
+
+With both servers running, use `npm.cmd --prefix Backend run test:live -- --compare` to capture Hacker News and Wikipedia on desktop and mobile, then compare across devices and sites in Chrome. Append `--repeat` to instead check two consecutive Hacker News desktop captures. These checks use the configured database, Gemini and ImageKit. They verify both report orders, screenshot identity and dimensions, score changes, finding totals and mobile layout. Temporary reports and the test account are removed during cleanup.
+
 ### Optional live check
 
 With both local servers running, use `npm.cmd --prefix Backend run test:live` from the repository root. This sends a synthetic design through the API on localhost port 5173, creates temporary records in the configured database, uploads to ImageKit, uses Gemini quota and creates and revokes a test link. Use a test database and credentials. The script attempts cleanup in a finally block. Check the cleanup output if interrupted.
 
-Run `npm.cmd --prefix Backend run test:live -- --url` to exercise the same workflow with a live capture of example.com. Run `npm.cmd --prefix Backend run test:live -- --hacker-news` for a denser page and a check that stored marker rectangles correspond to captured elements. Run `npm.cmd --prefix Backend run test:live -- --devices` for a paired Hacker News audit using the local browser, with report switching and share isolation checks. This checks geometry. Review the screenshot to confirm each finding describes its target.
+Run `npm.cmd --prefix Backend run test:live -- --url` to exercise the same workflow with a live capture of example.com. Run `npm.cmd --prefix Backend run test:live -- --hacker-news` for a denser page and a check that stored marker rectangles correspond to captured elements. Add `--preview` to the single-device live check to exercise image generation, cache reuse and private preview isolation. This consumes additional Gemini quota. Run `npm.cmd --prefix Backend run test:live -- --devices` for a paired Hacker News audit using the local browser, with report switching and share isolation checks. This checks geometry. Review the screenshot to confirm each finding describes its target.
 
 ## Deployment and monitoring
 
 1. Deploy Backend first with `npm ci` and `npm start`. Set `NODE_ENV=production`, the four required settings and `CORS_ORIGINS` to comma-separated exact HTTPS frontend origins without trailing slashes. Set `PORT` if your host requires it. The default allowlist retains the original local and Vercel origins for compatibility.
-2. Keep `TRUST_PROXY_HOPS=0` for direct connections. For a proxy deployment, verify the number of trusted hops before changing it. The 15-minute limits are 20 logins and 10 registrations per IP, 30 uploads, 6 captures and 15 analyses per account. Counters are local to each process and reset on restart. Multiple instances need a shared rate-limit store for a global quota.
+2. Keep `TRUST_PROXY_HOPS=0` for direct connections. For a proxy deployment, verify the number of trusted hops before changing it. The 15-minute limits are 20 logins and 10 registrations per IP, 30 uploads, 6 captures, 6 preview requests and 15 analyses per account. Counters are local to each process and reset on restart. Multiple instances need a shared rate-limit store for a global quota.
 3. Leave `DNS_SERVERS` unset for system DNS. To override Gemini fallback order, set `GEMINI_MODELS` to comma-separated model IDs available to the account. The screenshot fetch times out after 30 seconds. Gemini calls share a 150-second budget with a 45-second per-call limit. Temporary failures rotate through models with increasing randomized delays, up to six attempts. When temporary failures persist, the API returns 202 with Retry-After. A MongoDB-backed worker polls every 15 seconds while the API is running. It schedules retries after 1, 5 and 15 minutes or longer if the provider requests it. Background runs use at most two model calls each. New work during a provider cooldown is queued immediately. Once retries run out, History offers manual retry with the saved image. Check proxy upload and request-duration limits.
 4. Deploy Frontend with `npm ci`, `npm run build` and the `dist` directory. Production defaults to the same-origin `/api` rewrite in [vercel.json](Frontend/vercel.json). Update the destination for a different host or set `VITE_PRODUCTION_API_URL` at build time. Preserve SPA fallback routing for shared URLs. Cross-site cookies can be restricted by browsers.
 5. Use `/api/health` for liveness and `/api/ready` for readiness. Readiness returns 503 during shutdown or database unavailability. It does not probe paid providers. Collect JSON logs from stdout and stderr. `LOG_LEVEL` accepts `info` (default), `error` or `silent`. Track request durations, 5xx rates, 429s and provider failures. Configure hosting alerts for sustained failures. Redact shared URLs in upstream access logs.

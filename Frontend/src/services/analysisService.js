@@ -10,8 +10,8 @@ export async function cancelRetry(designId) {
   await api.delete('/analysis/' + designId + '/retry');
 }
 
-export async function getAnalysis(analysisId) {
-  const response = await api.get(`/analysis/${analysisId}`);
+export async function getAnalysis(analysisId, signal) {
+  const response = await api.get(`/analysis/${analysisId}`, {signal});
 
   return response.data;
 }

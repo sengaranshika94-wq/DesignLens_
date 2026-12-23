@@ -164,7 +164,7 @@ async function readShared(req, res) {
         .populate({
             path: "design",
             match: { status: { $ne: "deleting" } },
-            select: "title screenshotUrl sourceHost device truncated -_id",
+            select: "title screenshotUrl sourceHost device truncated audit -_id",
         })
     if (!analysis?.design) return res.status(404).json(missing)
     res.json({ analysis })

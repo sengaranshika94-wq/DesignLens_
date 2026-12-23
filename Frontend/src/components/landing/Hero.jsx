@@ -33,15 +33,15 @@ export default function Hero() {
           </motion.div>
 
           <h1 className="text-balance text-4xl font-bold leading-[1.1] tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-            Your website.
+            Analyze your website.
             <br />
             <span className="bg-gradient-to-r from-primary to-cyan-400 bg-clip-text text-transparent">
-              Critiqued by AI.
+              See how to fix it.
             </span>
           </h1>
 
           <p className="mx-auto mt-6 max-w-lg text-balance text-base leading-relaxed text-muted-foreground sm:text-lg lg:mx-0">
-            Enter a website URL or upload a screenshot. Select a marker to see what needs attention and how to improve it.
+            Discover design problems, explore browser audit results and preview a redesign. Start with a public URL or upload a screenshot.
           </p>
 
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row lg:justify-start">

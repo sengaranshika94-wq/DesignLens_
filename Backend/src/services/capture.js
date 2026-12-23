@@ -1,8 +1,10 @@
+const { auditPage, warmUp } = require("./siteAudit")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
 const { createReader, publicURL, CaptureError } = require("./publicPage")
 const { failure } = require("../config/log")
 
+const { cleanMetrics, checkBackgrounds } = require("./cssAudit")
 const sharp = require("sharp")
 const mobileAgent =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 DesignLens/1.0"
@@ -16,6 +18,56 @@ let busy = false
 // Runs in the page. Store only short, visible labels and normalized rectangles.
 function measure({ width, height }) {
     const elements = []
+    const groups = new Map()
+    function metrics(node, style) {
+        // Only text painted directly by this element can use its computed color.
+        const text =
+            node.childElementCount === 0 &&
+            Boolean(node.textContent.trim()) &&
+            !node.matches("input,textarea,select,script,style")
+        const box = node.getBoundingClientRect()
+        const row = node.parentElement
+        const horizontal =
+            row &&
+            getComputedStyle(row).display.includes("flex") &&
+            getComputedStyle(row).flexDirection === "row"
+        if (horizontal && !groups.has(row)) groups.set(row, groups.size + 1)
+        const result = {
+            font: text ? parseFloat(style.fontSize) : 0,
+            weight: Number(style.fontWeight),
+            line: parseFloat(style.lineHeight) || 0,
+            color: style.color,
+            group: horizontal ? groups.get(row) : 0,
+            left: box.left,
+            top: box.top,
+            width: box.width,
+            height: box.height,
+        }
+        if (
+            !text ||
+            style.textShadow !== "none" ||
+            style.webkitTextFillColor !== style.color ||
+            node.matches(":disabled,[aria-disabled=true]")
+        )
+            return result
+        let background
+        for (let el = node; el; el = el.parentElement) {
+            const css = getComputedStyle(el)
+            if (
+                css.opacity !== "1" ||
+                css.filter !== "none" ||
+                css.mixBlendMode !== "normal" ||
+                css.transform !== "none"
+            )
+                return result
+            if (!background) {
+                if (css.backgroundImage !== "none") return result
+                if (css.backgroundColor !== "rgba(0, 0, 0, 0)") background = css.backgroundColor
+            }
+        }
+        result.background = background
+        return result
+    }
     const selector =
         "h1,h2,h3,h4,p,button,a,input,select,textarea,img,label,nav,footer,[role=button],li,pre,small,time,blockquote,dialog,[role=dialog]"
     const nodes = new Set(document.querySelectorAll(selector))
@@ -129,6 +181,7 @@ function measure({ width, height }) {
             tag: overlay ? "overlay" : node.localName,
             label,
             hasCaption: Boolean(caption),
+            metrics: metrics(node, style),
             x: (x / width) * 100,
             y: (y / height) * 100,
             w: (r.width / width) * 100,
@@ -162,10 +215,11 @@ function cleanElements(raw) {
                 typeof e.tag === "string" &&
                 [e.x, e.y, e.w, e.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 100),
         ),
-    ).map(({ tag, label, hasCaption, x, y, w, h }, i) => ({
+    ).map(({ tag, label, hasCaption, metrics, x, y, w, h }, i) => ({
         id: i + 1,
         tag: tag.slice(0, 16),
         label: label.slice(0, 72),
+        ...(metrics ? { metrics: cleanMetrics(metrics) } : {}),
         ...(hasCaption === true ? { hasCaption: true } : {}),
         x: +x.toFixed(2),
         y: +y.toFixed(2),
@@ -175,6 +229,7 @@ function cleanElements(raw) {
 }
 
 async function render(input, signal, device) {
+    warmUp()
     const mobile = device === "mobile"
     const viewport = viewports[device]
     const read = createReader(signal, mobile ? mobileAgent : undefined)
@@ -220,6 +275,7 @@ async function render(input, signal, device) {
             if (popup !== page) popup.close().catch(() => {})
         })
         await context.routeWebSocket(/.*/, (socket) => socket.close())
+        const resources = new Map([[url.href.split("#")[0],response]])
         let initial = true
         await context.route("**/*", async (route) => {
             const request = route.request()
@@ -238,6 +294,7 @@ async function render(input, signal, device) {
                     return await route.abort()
                 }
                 const asset = await read(request.url(), request.headers().accept)
+                resources.set(request.url(),asset.response)
                 await route.fulfill(asset.response)
             } catch {
                 await route.abort().catch(() => {})
@@ -285,7 +342,9 @@ async function render(input, signal, device) {
             buffer = await sharp(buffer).resize({ width: viewport.width }).jpeg({ quality: 90 }).toBuffer()
         }
         if (buffer.length > 10 * 1024 * 1024) throw new CaptureError("Screenshot exceeds 10 MB.", 422)
-        return { buffer, elements, sourceHost: url.hostname, truncated: full > height }
+        await checkBackgrounds(buffer, elements)
+        const audit = await auditPage(page,url.href,resources,viewport,mobile)
+        return { buffer, elements, audit, sourceHost: url.hostname, truncated: full > height }
     } finally {
         signal.removeEventListener("abort", close)
         await close()
@@ -298,7 +357,7 @@ async function captureWebsite(input, device = "desktop") {
     if (busy) throw new CaptureError("Another page is being captured. Please retry shortly.", 429)
     busy = true
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 42000)
+    const timer = setTimeout(() => controller.abort(), 100000)
     try {
         return await render(input, controller.signal, device)
     } catch (error) {
@@ -317,4 +376,4 @@ async function captureWebsite(input, device = "desktop") {
     }
 }
 
-module.exports = { captureWebsite, cleanElements }
+module.exports = { captureWebsite, cleanElements, measure }

@@ -2,6 +2,7 @@ const { failure } = require("../config/log")
 const userModel = require("../models/userModel")
 const bcrypt = require("bcryptjs")
 const jwt = require("jsonwebtoken")
+const { readSession } = require("../middlewares/authMiddleware")
 const crypto = require("crypto")
 
 function validProfile(username, email) {
@@ -57,7 +58,7 @@ async function registerController(req, res) {
 
         if (isUserExist) {
             return res.status(409).json({
-                message: "user already exist",
+                message: "Username or email already exists.",
             })
         }
 
@@ -78,6 +79,7 @@ async function registerController(req, res) {
             },
         })
     } catch (error) {
+        if (error.code === 11000) return res.status(409).json({ message: "Username or email already exists." })
         failure("register_error", error)
 
         return res.status(500).json({
@@ -94,7 +96,7 @@ async function loginController(req, res) {
             typeof identifier !== "string" ||
             !identifier.trim() ||
             typeof password !== "string" ||
-            !password
+            !password || bcrypt.truncates(password)
         ) {
             return res.status(400).json({
                 message: "identifier and password are required",
@@ -159,9 +161,26 @@ async function loginController(req, res) {
     }
 }
 
-async function logoutController(_req, res) {
+async function logoutController(req, res) {
     try {
-        res.clearCookie("token", getCookieOptions())
+        const session = readSession(req.cookies?.token)
+        if (session) {
+            // One atomic update, retaining only unexpired revocations for other sessions.
+            await userModel.updateOne(
+                { _id: session.id },
+                [{ $set: { revokedSessions: { $concatArrays: [
+                    { $filter: { input: { $ifNull: ["$revokedSessions", []] }, as: "revoked",
+                        cond: { $and: [
+                            { $gt: ["$$revoked.expiresAt", new Date()] },
+                            { $ne: ["$$revoked.id", { $literal: session.jti }] },
+                        ] } } },
+                    { $literal: [{ id: session.jti, expiresAt: new Date(session.exp * 1000) }] },
+                ] } } }],
+                { updatePipeline: true, timestamps: false },
+            )
+        }
+        const { maxAge: _age, ...options } = getCookieOptions()
+        res.clearCookie("token", options)
 
         return res.status(200).json({
             message: "user logged out successfully",
@@ -256,6 +275,7 @@ async function updateProfileController(req, res) {
             user: updatedUser,
         })
     } catch (error) {
+        if (error.code === 11000) return res.status(409).json({ message: "Username or email already exists." })
         failure("update_profile_error", error)
 
         return res.status(500).json({

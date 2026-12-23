@@ -1,3 +1,4 @@
+import { comparisonPath } from '@/lib/compareReports';
 import { designTitle } from '@/lib/designTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -26,6 +27,7 @@ const categoryFilters = [
 
 export default function HistoryPage() {
   const navigate = useNavigate();
+  const [selected, setSelected] = useState([]);
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState('');
   const [page, setPage] = useState(1);
@@ -111,6 +113,7 @@ export default function HistoryPage() {
     try {
       if (remove) {
         await deleteDesign(item.designId);
+        setSelected(list=>list.filter(entry=>entry.designId!==item.designId));
         setRevision((value) => value + 1);
       } else {
         if (item.status === 'queued') {
@@ -230,7 +233,7 @@ export default function HistoryPage() {
             <h1 className="text-2xl font-bold text-foreground sm:text-3xl">History</h1>
 
             <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-              Browse your previous design analyses and open any saved report.
+              Select two completed reports to compare scores, screenshots and findings.
             </p>
           </div>
 
@@ -243,6 +246,16 @@ export default function HistoryPage() {
         </div>
       </motion.div>
 
+      {selected.length > 0 && (
+        <div className="sticky top-16 z-20 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-card p-3 shadow-sm">
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold" role="status">{selected.length} of 2 selected</p>
+            <p className="truncate text-xs text-muted-foreground">{selected.map(item=>item.name).join(' / ')}</p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={()=>setSelected([])}>Clear</Button>
+          <Button size="sm" disabled={selected.length!==2} onClick={()=>navigate(comparisonPath(selected))}>Compare reports</Button>
+        </div>
+      )}
       {actionError && (
         <p role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
           {actionError}
@@ -545,6 +558,19 @@ export default function HistoryPage() {
                       </div>
                     )}
 
+                    {item.analysisId && (
+                      <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" className="size-4 accent-primary"
+                          aria-label={'Compare ' + item.name + ' ' + formatDate(item.date)}
+                          checked={selected.some(s=>s.id===item.id)}
+                          disabled={selected.length>=2 && !selected.some(s=>s.id===item.id)}
+                          onChange={e=>{
+                            const checked=e.target.checked;
+                            setSelected(list=>checked?[...list,item].slice(0,2):list.filter(s=>s.id!==item.id));
+                          }}/>
+                        Compare
+                      </label>
+                    )}
                     {/* Report button */}
                     {item.analysisId && (
                       <Link to={`/results/${item.analysisId}`} className="mt-4 block">

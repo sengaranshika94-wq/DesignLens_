@@ -1,11 +1,31 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
 import { getUser, logoutUser } from '../services/authService';
 
 const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, updateUser] = useState(null);
+  const generation = useRef(0);
+  const channel = useRef(null);
+  function setUser(next) {
+    generation.current += 1;
+    updateUser(next);
+    setLoading(false);
+    setSessionError(false);
+    channel.current?.postMessage('session changed');
+  }
+
+  useEffect(() => {
+    if (!window.BroadcastChannel) return;
+    const events = new BroadcastChannel('designlens-session');
+    channel.current = events;
+    events.onmessage = () => window.location.reload();
+    return () => {
+      channel.current = null;
+      events.close();
+    };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState(false);
 
@@ -17,7 +37,7 @@ export function AuthProvider({ children }) {
         !path.startsWith('/analysis/shared/') &&
         !['/auth/login', '/auth/getUser'].includes(path)
       ) {
-        setUser(null);
+        updateUser(null);
         setSessionError(false);
       }
       return Promise.reject(error);
@@ -26,19 +46,19 @@ export function AuthProvider({ children }) {
   }, []);
 
   function loadSession() {
-    let active = true;
+    const request = ++generation.current;
     getUser()
       .then((data) => {
-        if (active) setUser(data.user);
+        if (generation.current === request) updateUser(data.user);
       })
       .catch((error) => {
-        if (active && error.response?.status !== 401) setSessionError(true);
+        if (generation.current === request && error.response?.status !== 401) setSessionError(true);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (generation.current === request) setLoading(false);
       });
     return () => {
-      active = false;
+      generation.current += 1;
     };
   }
 

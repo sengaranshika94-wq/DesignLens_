@@ -25,7 +25,8 @@ async function call(path, method = "GET", body, status = 200, anon = false) {
     const data = await response.json()
     const route = path.split("?")[0].replace(/\/[a-f0-9-]{24,}/g, "/:id")
     console.log(method, route, response.status)
-    if (![status].flat().includes(response.status)) throw Error(route + " " + response.status + " " + data.message)
+    if (![status].flat().includes(response.status))
+        throw Error(route + " " + response.status + " " + data.message)
     if (response.headers.has("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
     return data
 }
@@ -35,8 +36,8 @@ async function awaitReports(expected) {
     while (Date.now() < deadline) {
         const { analyses: items, unfinished } = await call("/analysis/history")
         if (items.length === expected && !unfinished.length) return items
-        if (unfinished.some(item => item.status === "failed")) throw Error("Automatic retries exhausted")
-        await new Promise(resolve => setTimeout(resolve, 15000))
+        if (unfinished.some((item) => item.status === "failed")) throw Error("Automatic retries exhausted")
+        await new Promise((resolve) => setTimeout(resolve, 15000))
     }
     throw Error("Timed out waiting for queued analyses")
 }
@@ -53,6 +54,7 @@ async function run() {
     await call("/auth/profile", "PATCH", { username: username + "b", email })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (process.argv.includes("--compare")) return checkComparison()
     if (process.argv.includes("--devices")) {
         return checkDevices()
     }
@@ -118,11 +120,25 @@ async function run() {
     assert.equal((await call("/analysis/dashboard")).total, 1)
     assert.equal((await call("/analysis/history?q=bird&limit=1")).total, 1)
     assert.equal((await call("/analysis/design/" + designId)).analyses.length, 1)
+    if (process.argv.includes("--preview")) {
+        const previewPath = path + "/preview"
+        const preview = (await call(previewPath, "POST", { style: "balanced" })).preview
+        assert.ok(preview.image || preview.layout)
+        console.log("Preview mode", preview.image ? "image" : "layout")
+        assert.deepEqual((await call(previewPath, "POST", { style: "balanced" })).preview, preview)
+        assert.equal((await call(path)).analysis.preview, undefined)
+    }
     const token = (await call(path + "/share", "POST")).shareToken
     const shared = "/analysis/shared/" + token
     const publicReport = (await call(shared, "GET", undefined, 200, true)).analysis
     assert.equal(publicReport.design.user, undefined)
     assert.equal(publicReport.shareToken, undefined)
+    assert.equal(publicReport.preview, undefined)
+    assert.equal(publicReport.previewStyle, undefined)
+    if (hackerNews) {
+        assert.ok(publicReport.design.audit?.lab?.scores)
+        assert.ok(publicReport.design.audit?.axe)
+    }
     await call(path + "/share", "DELETE")
     await call(shared, "GET", undefined, 404, true)
     await call("/designs/" + designId, "DELETE")
@@ -131,6 +147,109 @@ async function run() {
     await call("/auth/logout", "POST")
     await call("/auth/getUser", "GET", undefined, 401)
     console.log("Live workflow passed")
+}
+
+async function checkComparison() {
+    const { chromium } = require("playwright")
+    const reports = []
+    const browser = await chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const page = await browser.newPage()
+        const errors = []
+        page.on("pageerror", (error) => errors.push(error.message))
+        await page
+            .context()
+            .addCookies([
+                { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
+            ])
+        const compare = async (first, second, note) => {
+            await page.goto("http://localhost:5173/history")
+            for (const report of [first, second]) {
+                await page.getByRole("checkbox", { name: new RegExp(report.design.title) }).check()
+            }
+            await page.getByRole("button", { name: "Compare reports" }).click()
+            for (const [a, b, width] of [
+                [first, second, 1360],
+                [second, first, 390],
+            ]) {
+                await page.setViewportSize({ width, height: 900 })
+                await page.waitForURL("**/compare/" + a._id + "/" + b._id)
+                await page.getByText(note).waitFor()
+                const images = page.locator('img[alt$=" screenshot"]')
+                await images.nth(1).waitFor()
+                for (const [i, item] of [a, b].entries()) {
+                    const img = images.nth(i)
+                    assert.equal(await img.getAttribute("src"), item.design.screenshotUrl)
+                    assert.equal(
+                        await img.evaluate(async (el) => {
+                            await el.decode()
+                            return el.naturalWidth
+                        }),
+                        item.design.device === "mobile" ? 390 : 1440,
+                    )
+                }
+                const delta = b.overallScore - a.overallScore
+                assert.deepEqual(await page.locator("tbody tr").first().locator("td").allTextContents(), [
+                    String(a.overallScore),
+                    String(b.overallScore),
+                    (delta > 0 ? "+" : "") + delta,
+                ])
+                const mixed =
+                    a.design.device !== b.design.device || a.design.sourceHost !== b.design.sourceHost
+                await page
+                    .getByRole("heading", { name: mixed ? /Similar findings/ : /Still detected/ })
+                    .waitFor()
+                const counts = await page.locator("h3 span").allTextContents()
+                const [removed, common, added] = counts.map(Number)
+                assert.equal(removed + common, a.issues.length)
+                assert.equal(added + common, b.issues.length)
+                assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+                console.log(a.design.title, b.design.title, "delta", delta, "findings", counts)
+                if (width === 1360) await page.getByText("Swap order", { exact: true }).click()
+            }
+        }
+        const repeat = process.argv.includes("--repeat")
+        for (const host of repeat
+            ? ["news.ycombinator.com"]
+            : ["news.ycombinator.com", "www.wikipedia.org"]) {
+            for (const [index, device] of (repeat
+                ? ["desktop", "desktop"]
+                : ["desktop", "mobile"]
+            ).entries()) {
+                console.log("Testing", host, device)
+                const { design } = await call(
+                    "/designs/capture",
+                    "POST",
+                    { url: "https://" + host, title: host + " " + device + " " + (index + 1), device },
+                    201,
+                )
+                const result = await call("/analysis/" + design._id, "POST", undefined, [201, 202])
+                const id = result.queued
+                    ? (await awaitReports(reports.length + 1)).find((item) => item.design._id === design._id)
+                          ._id
+                    : result.analysis._id
+                const { analysis } = await call("/analysis/" + id)
+                reports.push(analysis)
+                console.log(
+                    "Report",
+                    analysis.overallScore,
+                    analysis.issues.length,
+                    analysis.issues.map((i) => i.rule || i.title),
+                )
+            }
+            await compare(reports.at(-2), reports.at(-1), repeat ? /same page/ : /different device layouts/)
+        }
+        if (!repeat) await compare(reports[0], reports[2], /different websites/)
+        assert.deepEqual(errors, [])
+        console.log("Website comparisons passed")
+    } finally {
+        await browser.close()
+        for (const design of await designs.find({ user: owner }))
+            await call("/designs/" + design._id, "DELETE")
+    }
 }
 
 async function checkDevices() {
@@ -154,12 +273,16 @@ async function checkDevices() {
         await page.getByText("Both", { exact: true }).click()
         await page.getByRole("button", { name: "Analyze both devices" }).click()
         const viewer = page.locator('section[aria-label="Screenshot findings"]')
-        await viewer.or(page.getByRole("alert")).or(page.getByText("Retry scheduled", {exact: true}))
-            .first().waitFor({ timeout: 550000 })
-        if (await page.getByRole("alert").first().isVisible()) throw Error(await page.getByRole("alert").first().innerText())
-        if (!await viewer.isVisible()) {
+        await viewer
+            .or(page.getByRole("alert"))
+            .or(page.getByText("Retry scheduled", { exact: true }))
+            .first()
+            .waitFor({ timeout: 550000 })
+        if (await page.getByRole("alert").first().isVisible())
+            throw Error(await page.getByRole("alert").first().innerText())
+        if (!(await viewer.isVisible())) {
             const reports = await awaitReports(2)
-            const mobile = reports.find(item => item.design.device === "mobile")
+            const mobile = reports.find((item) => item.design.device === "mobile")
             await page.goto("http://localhost:5173/results/" + mobile._id)
         }
         const saved = (await call("/designs")).designs
@@ -241,7 +364,11 @@ async function cleanup() {
 run()
     .finally(cleanup)
     .catch((error) => {
-        console.error(error.name, error.message.slice(0, 140))
+        console.error(
+            error.name,
+            error.message.slice(0, 220),
+            error.stack?.split("\n").find((line) => line.includes("live-check.js")),
+        )
         process.exitCode = 1
     })
     .finally(() => mongoose.disconnect())

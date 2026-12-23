@@ -21,6 +21,7 @@ export default function DashboardLayout({ children }) {
   const [logoutError, setLogoutError] = useState('');
 
   const location = useLocation();
+  const comparing = location.pathname.startsWith('/compare/');
   const navigate = useNavigate();
 
   const accountRef = useRef(null);
@@ -73,12 +74,12 @@ export default function DashboardLayout({ children }) {
               <div className="text-xs text-muted-foreground">DesignLens</div>
 
               <div className="truncate text-sm font-semibold text-foreground">
-                {currentNav?.label || 'Overview'}
+                {currentNav?.label || (comparing ? 'Compare reports' : 'Overview')}
               </div>
             </div>
 
             <h1 className="hidden truncate text-base font-semibold text-foreground sm:block lg:hidden">
-              {currentNav?.label || 'Overview'}
+              {currentNav?.label || (comparing ? 'Compare reports' : 'Overview')}
             </h1>
           </div>
 

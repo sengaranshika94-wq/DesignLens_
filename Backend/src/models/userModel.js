@@ -14,6 +14,11 @@ const userSchema = new mongoose.Schema(
             unique: true,
             trim: true,
         },
+        revokedSessions: {
+            type: [new mongoose.Schema({ id: String, expiresAt: Date }, { _id: false })],
+            select: false,
+            default: undefined,
+        },
         password: {
             type: String,
             required: true,

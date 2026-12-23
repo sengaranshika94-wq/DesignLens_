@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Eye,
@@ -15,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { setUser } = useAuth();
 
   const [identifier, setIdentifier] = useState('');
@@ -42,7 +43,8 @@ export default function LoginPage() {
 
     setUser(data.user);
 
-    navigate('/dashboard', { replace: true });
+    const destination = /^\/(dashboard|history|settings|analyze|results(?:\/[a-f0-9]{24})?|compare\/[a-f0-9]{24}\/[a-f0-9]{24})$/i.test(state?.from) ? state.from : '/dashboard';
+    navigate(destination, { replace: true });
   } catch (err) {
 
     setError(

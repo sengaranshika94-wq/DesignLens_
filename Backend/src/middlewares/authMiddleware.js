@@ -1,25 +1,29 @@
 const jwt = require("jsonwebtoken")
+const users = require("../models/userModel")
 
-async function authUser(req, res, next) {
+function readSession(token) {
+    if (!token) return null
     try {
-        const token = req.cookies?.token
-
-        if (!token) {
-            return res.status(401).json({
-                message: "invalid token",
-            })
-        }
-
-        const decoded = jwt.verify(token, process.env.JWT_SECRET)
-
-        req.user = decoded
-
-        next()
+        const session = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] })
+        if (!/^[a-f0-9]{24}$/i.test(session.id) || typeof session.jti !== "string" ||
+            !session.jti || !Number.isFinite(session.exp)) return null
+        return session
     } catch {
-        return res.status(401).json({
-            message: "invalid token",
-        })
+        return null
     }
 }
 
+async function authUser(req, res, next) {
+    res.set("Cache-Control", "no-store")
+    const session = readSession(req.cookies?.token)
+    if (!session || !(await users.exists({
+        _id: session.id, "revokedSessions.id": { $ne: session.jti },
+    }))) {
+        return res.status(401).json({ message: "Please sign in again." })
+    }
+    req.user = session
+    next()
+}
+
 module.exports = authUser
+module.exports.readSession = readSession

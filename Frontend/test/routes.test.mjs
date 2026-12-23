@@ -44,7 +44,7 @@ test('public routes render outside the protected dashboard', async () => {
     assert.match(owner, /Re-analyze/);
     const paired = {
       ...analysis,
-      design: { title: 'Phone', sourceHost: 'example.com', device: 'mobile', screenshotUrl: '/mobile.jpg' },
+      design: { title: 'Phone', sourceHost: 'example.com', device: 'mobile', screenshotUrl: '/mobile.jpg', audit: { lab:{scores:{performance:87},findings:[]}, axe:{passed:8,review:1,violations:[]}, responsive:{layoutWidth:390,viewport:true,overflow:0} } },
       companion: { device: 'desktop', id: 'peer' },
     };
     for (const isShared of [true, false]) {
@@ -53,8 +53,13 @@ test('public routes render outside the protected dashboard', async () => {
       }), '/results/phone');
       assert.match(view, /Mobile .*390 px wide/);
       assert.equal(view.includes('Device reports'), !isShared);
+      assert.equal(view.includes('Generate preview'), !isShared);
+      assert.match(view, /Browser audit/);
+      assert.match(view, /axe accessibility/);
+      assert.match(view, /No horizontal overflow detected/);
     }
     const issue = {
+      source: 'review', confidence: 2, measurement: 'Horizontal gap 4 px', rule: 'gap', cssFix: 'column-gap: 8px;',
       title: 'Tight spacing', category: 'layout', severity: 'medium', description: 'Text overlaps',
       recommendation: 'Increase the gap', position: { x: 30, y: 45 },
     };
@@ -66,6 +71,9 @@ test('public routes render outside the protected dashboard', async () => {
       }), '/shared/report')).replaceAll('<!-- -->', '');
       assert.match(result, /Finding 1: Tight spacing/);
       assert.match(result, /Increase the gap/);
+      assert.match(result, /Confidence 2\/3/);
+      assert.match(result, /Horizontal gap 4 px/);
+      assert.match(result, /column-gap: 8px/);
       assert.match(result, /Show marker 1/);
       assert.match(result, /Page-wide finding/);
       assert.doesNotMatch(result, /Show marker 2/);
@@ -99,4 +107,39 @@ test('measured text stays clear of badges at fit width and zoom', async () => {
     assert.equal(point.y, height * 96.51 / 100);
     assert.ok(Math.abs(point.top - point.y) >= height * 0.01 + 18);
   }
+});
+
+test('comparison preserves one-to-one matches and warns about incompatible snapshots',async()=>{
+  const {compareIssues,comparisonNote,comparisonPath}=await import('../src/lib/compareReports.js');
+  const a={category:'UX',title:'Tight spacing',element:{tag:'button',label:'Sign in'},position:{x:10,y:20}};
+  const b={...a,position:{x:20,y:40}};
+  const changed={...a,title:'New issue'};
+  const result=compareIssues([a,b],[changed,b]);
+  assert.deepEqual(result.added,[changed]);
+  assert.equal(result.remaining.length,1);
+  assert.deepEqual(result.removed,[a]);
+  assert.match(comparisonNote({_id:'a'},{_id:'a'}),/same saved screenshot/);
+  assert.match(comparisonNote({sourceHost:'site',device:'mobile'},{sourceHost:'site'}),/device/);
+  assert.equal(comparisonPath([{analysisId:'later',date:'2026-02-01'},{analysisId:'earlier',date:'2026-01-01'}]),'/compare/earlier/later');
+});
+
+test('mixed comparisons preserve every relevant capture warning', async () => {
+  const {comparisonNote, differentContexts} = await import('../src/lib/compareReports.js');
+  const a = {sourceHost:'a.test',device:'mobile',truncated:true};
+  const b = {sourceHost:'b.test',device:'desktop'};
+  assert.equal(differentContexts(a,b),true);
+  assert.equal(differentContexts(a,{...a}),false);
+  const message = comparisonNote(a,b);
+  for (const warning of [/websites/,/device layouts/,/cropped/]) assert.match(message, warning);
+});
+
+test('comparison distinguishes stable measured counts from varying AI suggestions', async () => {
+  const {findingRows} = await import('../src/lib/compareReports.js');
+  const measured = [{source:'verified'}, {source:'review'}];
+  const ai = {source:'ai'};
+  assert.deepEqual(findingRows([...measured,ai,ai], [...measured,ai,ai,ai,ai]), [
+    ['Measured findings', 2, 2, true],
+    ['AI suggestions', 2, 4, true],
+  ]);
+  assert.deepEqual(findingRows([{}], measured), []);
 });

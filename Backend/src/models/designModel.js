@@ -13,6 +13,7 @@ const designSchema = new mongoose.Schema(
             trim: true,
         },
         sourceHost: String,
+        audit: mongoose.Schema.Types.Mixed,
         device: { type: String, enum: ["desktop", "mobile"] },
         captureGroup: { type: String, select: false },
         truncated: Boolean,

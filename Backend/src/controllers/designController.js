@@ -18,9 +18,10 @@ async function captureDesign(req, res) {
         return res.status(400).json({ message: "Design name must be 80 characters or less." })
     }
     try {
-        const { buffer, elements, sourceHost, truncated } = await captureWebsite(url, device)
+        const { buffer, elements, audit, sourceHost, truncated } = await captureWebsite(url, device)
         return saveDesign(req, res, buffer, "jpeg", title.trim() || sourceHost.slice(0, 80), {
             sourceHost,
+            audit,
             device,
             captureGroup,
             truncated,

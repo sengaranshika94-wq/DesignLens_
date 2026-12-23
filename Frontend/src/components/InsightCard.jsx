@@ -1,3 +1,4 @@
+import FindingEvidence from '@/components/FindingEvidence';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -34,6 +35,7 @@ const severityConfig = {
 export default function InsightCard({
   title,
   explanation,
+  issue,
   recommendation,
   severity = 'medium',
   delay = 0,
@@ -81,6 +83,7 @@ export default function InsightCard({
             <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
               {explanation}
             </p>
+            <FindingEvidence issue={issue} />
             {recommendation && (
               <div className="mt-3 flex items-start gap-2 rounded-lg bg-secondary/60 p-3">
                 <ArrowRight

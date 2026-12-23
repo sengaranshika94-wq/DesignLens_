@@ -1,3 +1,4 @@
+import FindingEvidence from '@/components/FindingEvidence';
 import { markerLayout } from '@/lib/markerLayout';
 import { useEffect, useRef, useState, useImperativeHandle } from 'react';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Monitor, Smartphone, ZoomIn, ZoomOut } from 'lucide-react';
@@ -213,6 +214,7 @@ export default function MarkerViewer({ design, markers, focusMarker }) {
                 </p>
               )}
               <p className="text-muted-foreground">{current.description || current.whyItMatters}</p>
+              <FindingEvidence key={current.number} issue={current} />
               {current.recommendation && (
                 <div className="rounded-lg bg-primary/5 p-3">
                   <h4 className="mb-1 font-semibold text-primary">Suggested change</h4>

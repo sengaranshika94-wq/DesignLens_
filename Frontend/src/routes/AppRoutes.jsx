@@ -9,6 +9,7 @@ const AnalyzePage = lazy(() => import('@/pages/AnalyzePage'));
 const ResultsPage = lazy(() => import('@/pages/ResultsPage'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const HistoryPage = lazy(() => import('@/pages/HistoryPage'));
+const ComparePage = lazy(() => import('@/pages/ComparePage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 
 function PageLoader() {
@@ -33,6 +34,7 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes location={location} key={location.pathname}>
+        <Route path="/compare/:first/:second" element={<ProtectedRoute><ComparePage /></ProtectedRoute>} />
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

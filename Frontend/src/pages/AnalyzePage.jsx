@@ -466,7 +466,7 @@ function AnalyzingState({ title, uploaded, isUrl, device, both }) {
   const activeStep = uploaded ? 1 : 0;
   const steps = [
     isUrl
-      ? { label: 'Capture ' + device + ' page', description: 'Render the page and locate visible elements' }
+      ? { label: 'Capture ' + device + ' page', description: 'Render the page and run Lighthouse and axe checks' }
       : { label: 'Upload screenshot', description: 'Save your screenshot and design name' },
     { label: 'Analyze design', description: 'Evaluate your screenshot and save recommendations' },
   ];

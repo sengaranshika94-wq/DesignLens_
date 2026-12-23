@@ -12,6 +12,11 @@ const issue = {
     whyItMatters: String,
     recommendation: String,
     element: { tag: String, label: String, w: Number, h: Number },
+    source: { type: String, enum: ["verified", "review", "ai"] },
+    confidence: { type: Number, min: 1, max: 3 },
+    rule: String,
+    measurement: String,
+    cssFix: String,
     pageWide: Boolean,
     position: {
         type: new mongoose.Schema({ x: score, y: score }, { _id: false }),
@@ -23,6 +28,9 @@ const issue = {
 
 const analysisSchema = new mongoose.Schema(
     {
+        preview: { type: mongoose.Schema.Types.Mixed, select: false },
+        previewStarted: {type: Date, select:false},
+        previewStyle: String,
         shareToken: { type: String, select: false, unique: true, sparse: true },
         design: {
             type: mongoose.Schema.Types.ObjectId,

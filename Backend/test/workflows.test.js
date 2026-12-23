@@ -13,10 +13,12 @@ const kit = require("../src/config/imagekit")
 const ai = require("../src/config/gemini")
 const user = "a".repeat(24)
 const id = "b".repeat(24)
-const cookie = "token=" + jwt.sign({ id: user }, process.env.JWT_SECRET)
+const users = require("../src/models/userModel")
+const cookie = "token=" + jwt.sign({ id: user }, process.env.JWT_SECRET, { jwtid: "fixture", expiresIn: "1h" })
 let server, base, png
 const request = fetch
 before(async () => {
+    users.exists = async filter => filter._id === user && filter["revokedSessions.id"]?.$ne === "fixture"
     server = app.listen(0, "127.0.0.1")
     await once(server, "listening")
     base = "http://127.0.0.1:" + server.address().port + "/api"
@@ -205,7 +207,7 @@ test("the owner can share and revoke a report, anonymous readers only see report
             assert.equal(fields.includes("shareToken"), false)
             return {
                 populate: async (options) => {
-                    assert.equal(options.select, "title screenshotUrl sourceHost device truncated -_id")
+                    assert.equal(options.select, "title screenshotUrl sourceHost device truncated audit -_id")
                     assert.equal(options.match.status.$ne, "deleting")
                     return filter.shareToken === token ? { design: { title: "Audit" } } : null
                 },
@@ -308,7 +310,8 @@ test("configuration checks only identify missing keys", () => {
     assert.throws(() => validateEnvironment({ ...process.env, CORS_ORIGINS: "*" }), /CORS_ORIGINS/)
 })
 
-test("logout clears the cookie only on POST and unknown endpoints return JSON", async () => {
+test("logout clears the cookie only on POST and unknown endpoints return JSON", async (t) => {
+    t.mock.method(users, "updateOne", async () => ({ matchedCount: 1 }))
     const missing = await request(base + "/auth/logout")
     assert.equal(missing.status, 404)
     assert.equal((await missing.json()).message, "Endpoint not found.")
@@ -627,4 +630,75 @@ test("persistent outages end in a manual retry state after the scheduled attempt
     }
     await assert.rejects(jobs.runDue(), { code: "AI_TEMPORARILY_UNAVAILABLE" })
     assert.deepEqual(states.map(s => s.status), ["queued", "queued", "failed"])
+})
+
+test("Lighthouse summaries retain zero metrics and omit unsupported scores and raw data", () => {
+    const { summarize } = require("../src/services/siteAudit")
+    const lab = summarize({
+        categories: { seo: { score: 0.83, auditRefs: [{ id: "title" }] }, performance: { score: null } },
+        audits: {
+            title: { score: 0, title: "Missing title", description: "Add a title", details: { raw: "private" } },
+            "total-blocking-time": { numericValue: 0 },
+        },
+    })
+    assert.deepEqual(lab.scores, { seo: 83 })
+    assert.deepEqual(lab.metrics, { "total-blocking-time": 0 })
+    assert.equal(lab.findings.length, 1)
+    assert.equal(JSON.stringify(lab).includes("private"), false)
+    assert.throws(() => summarize({ runtimeError: { code: "NO_FCP" } }))
+})
+
+test("redesign generation is owner-only, validates styles and reuses a saved concept", async (t) => {
+    const path = "/analysis/" + id + "/preview"
+    assert.equal((await request(base + path, {method:"POST"})).status,401)
+    assert.equal((await send(path,{style:"constructor"})).status,400)
+    let owned = false
+    t.mock.method(analyses, "findById", () => ({
+        select: () => ({populate: async opts => {
+            assert.equal(opts.match.user, user)
+            return { design: owned ? {screenshotUrl:"mock"} : null, preview: {style:"balanced",image:"test"} }
+        }}),
+    }))
+    assert.equal((await send(path,{})).status,404)
+    owned = true
+    const response = await send(path,{})
+    assert.equal(response.status,200)
+    assert.equal((await response.json()).preview.image,"test")
+    assert.equal(response.headers.get("cache-control"),"no-store")
+    t.mock.method(analyses,"updateOne",async()=>({matchedCount:0}))
+    assert.equal((await send(path,{style:"bold"})).status,409)
+})
+
+test("redesign handles image output and recovers from an exhausted image quota with a typed layout",async t=>{
+    const {generatePreview}=require("../src/services/redesign")
+    let calls=0
+    t.mock.method(ai.models,"generateContent",async()=>{
+        if(++calls===1)return {candidates:[{content:{parts:[{inlineData:{mimeType:"image/png",data:png.toString("base64")}}]}}]}
+        if(calls===2)throw Object.assign(new Error("quota"),{status:429})
+        return {text:JSON.stringify({headline:"Example",format:"unsafe",html:"<script>",items:["Docs"]})}
+    })
+    const photo=await generatePreview(png,[],"mobile","bold")
+    assert.equal((await sharp(Buffer.from(photo.image,"base64")).metadata()).format,"jpeg")
+    assert.match(photo.css,/--accent/)
+    const concept=await generatePreview(png,[],"desktop","editorial")
+    assert.equal(Object.hasOwn(concept,"image"),false)
+    assert.equal(Object.hasOwn(photo,"layout"),false)
+    assert.equal(concept.layout.format,"hero")
+    assert.equal(concept.layout.html,undefined)
+    assert.equal(concept.layout.headline,"Example")
+})
+
+test("protected routes reject expired, incomplete, revoked and invalid sessions", async () => {
+    const tokens = [
+        "invalid",
+        jwt.sign({id:user},process.env.JWT_SECRET,{jwtid:"fixture",expiresIn:-1}),
+        jwt.sign({id:user},process.env.JWT_SECRET,{expiresIn:300}),
+        jwt.sign({id:user},process.env.JWT_SECRET,{jwtid:"revoked",expiresIn:300}),
+        jwt.sign({id:"c".repeat(24)},process.env.JWT_SECRET,{jwtid:"fixture",expiresIn:300}),
+    ]
+    for(const token of tokens){
+        const res=await request(base+"/analysis/history",{headers:{cookie:"token="+token}})
+        assert.equal(res.status,401)
+        assert.equal(res.headers.get("cache-control"),"no-store")
+    }
 })
