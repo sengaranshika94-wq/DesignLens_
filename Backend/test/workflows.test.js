@@ -744,3 +744,45 @@ test("preview images require the report owner and a valid combination", async t 
     assert.equal((await send(path+"1",undefined,"GET")).status,404)
     assert.equal(lookup.mock.calls.length,1)
 })
+
+test("code generator requires an owned report and saved targets", async t=>{
+    const path="/analysis/"+id+"/code"
+    const model=t.mock.method(ai.models,"generateContent",async()=>{throw Error("unexpected model request")})
+    let owned=false
+    t.mock.method(analyses,"findById",()=>({select:()=>({populate:async ({match})=>{
+        assert.equal(match.user,user)
+        return {design:owned?{}:null,issues:[]}
+    }})}))
+    assert.equal((await request(base+path,{method:"POST"})).status,401)
+    assert.equal((await send(path,{targets:["issue:0"]})).status,404)
+    owned=true
+    for(const targets of [[],["issue:0","issue:0"],["action:0"],["issue:-1"],["issue:0"],[{}]]){
+        assert.equal((await send(path,{targets})).status,400)
+    }
+    assert.equal(model.mock.calls.length,0)
+})
+
+test("model output cannot override preview CSS or introduce arbitrary declarations", async t=>{
+    const {generate,resolveTarget}=require("../src/services/codeGenerator")
+    const report={design:{fixStudio:{actions:[{rule:"font",title:"Small",css:"font-size: 14px; line-height: 1.4;"}]}},issues:[{title:"Spacing"}]}
+    const targets=["action:0","issue:0"].map(key=>resolveTarget(report,key))
+    const declarations=[{property:"color",value:"red; display:none"},{property:"gap",value:"12px"},{property:"background-image",value:"url(bad)"},{property:"__proto__",value:"12px"}]
+    t.mock.method(ai.models,"generateContent",async()=>({text:JSON.stringify({fixes:targets.map(({key})=>({key,name:"<div>",declarations}))})}))
+    const [fixed,aiFix]=await generate(targets,"desktop")
+    assert.deepEqual(fixed.styles,{"font-size":"14px","line-height":"1.4"})
+    assert.equal(fixed.name,"fix")
+    assert.deepEqual(aiFix.styles,{gap:"12px"})
+})
+
+test("code generation recovers from a 503 followed by a timeout",async t=>{
+    const {generate}=require("../src/services/codeGenerator")
+    let count=0
+    const model=t.mock.method(ai.models,"generateContent",async ()=>{
+        const n=count++
+        if (n < 2) throw Object.assign(new Error("temporary"),{status:n===0?503:504})
+        return {text:JSON.stringify({fixes:[{key:"issue:0",name:"menu",declarations:[{property:"gap",value:"8px"}]}]})}
+    })
+    const [result]=await generate([{key:"issue:0",fixed:{}}],"desktop")
+    assert.equal(model.mock.calls.length,3)
+    assert.deepEqual(result.styles,{gap:"8px"})
+})

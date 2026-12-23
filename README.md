@@ -103,6 +103,14 @@ Choose **Preview this fix** on a supported marker or select changes in **Interac
 
 With local servers running, use `npm.cmd --prefix Backend run test:live -- --studio` to test the browser workflow on Hacker News desktop and mobile and Wikipedia desktop. This uses configured services and removes test records on completion.
 
+### Code generator and improvement simulator
+
+In a private report, choose changes in the interactive preview or select additional findings under **Improvement simulator**. Each positive gain is the estimate for that fix alone. The combined score is rounded after recalculating all six categories, so the displayed gains may not add up. Measured reports assume each selected check passes across the whole page. The original viewport and axe deductions stay in place. Visual reports remove selected severity deductions before applying the category floor. Older reports with incompatible scores require a fresh analysis for projection. No report or live website is changed.
+
+Preview CSS is available immediately. Choose **Generate AI code** to send up to 12 selected finding descriptions, recommendations and fixed CSS values to Gemini for placement guidance and suggested styles. Returned declarations are validated and cannot override the preview CSS. Copy or download HTML with CSS, React style objects, Tailwind classes or typed Next.js styles. Apply the snippets to existing elements and check the result in your project. Some fixes need manual changes. Changing the selection clears the previous generated output.
+
+Use `npm.cmd --prefix Backend run test:live -- --studio --code` to include generation, projected score, downloads, isolated clipboard and reset checks in the live browser workflow. Use `npm.cmd --prefix Backend run test:live -- --code` for the screenshot workflow including recovery from an injected generation error.
+
 ### Repeatable scoring
 
 New reports use the rounded average of six category scores. Each category starts at 100. For URL captures with text metrics, each CSS rule applies once regardless of how many elements repeat. Contrast deducts 25 or 40 accessibility points and 12 or 20 visual design points. Small text deducts 35 typography and 15 UX points. Tight controls deduct 25 UX and 15 layout points. Misalignment deducts 25 consistency and 15 layout points. Available audits deduct 35 layout points for overflow over one pixel, 25 UX points for a missing mobile viewport, and 7 accessibility points per distinct serious or critical non-contrast axe violation up to 35. Performance timing and Gemini suggestions do not affect these scores. A 100 means no deductions on available checks. This is a limited design rubric, not a certification.

@@ -2,9 +2,9 @@ import { useRef, useState, useImperativeHandle, useEffect } from 'react';
 import { SlidersHorizontal, ZoomIn } from 'lucide-react';
 import api from '@/services/api';
 
-export default function FixStudio({ analysis, studioRef }) {
+export default function FixStudio({ analysis, studioRef, mask, setMask, onReset, gains }) {
   const { actions, variants } = analysis.design.fixStudio;
-  const [mask, setMask] = useState(0);
+
   const [before, setBefore] = useState(true);
   const [focus, setFocus] = useState(0);
   const [zoom, setZoom] = useState(false);
@@ -172,7 +172,14 @@ export default function FixStudio({ analysis, studioRef }) {
         <div className="min-w-0 space-y-3 border-border p-4 lg:border-l">
           <div className="flex justify-between text-sm">
             <strong>Choose changes</strong>
-            <button type="button" className="text-primary" onClick={() => select(0, 0)}>
+            <button
+              type="button"
+              className="text-primary"
+              onClick={() => {
+                select(0, 0);
+                onReset();
+              }}
+            >
               Reset
             </button>
           </div>
@@ -196,6 +203,9 @@ export default function FixStudio({ analysis, studioRef }) {
                 />
                 <span className="min-w-0 break-words">
                   <strong>{item.title}</strong>
+                  {gains[i] > 0 && (
+                    <span className="ml-2 text-xs font-semibold text-primary">+{gains[i]} alone</span>
+                  )}
                   <span className="mt-1 block text-xs text-muted-foreground">{item.label}</span>
                   <span className="mt-2 block text-xs">{item.measurement}</span>
                   <code className="mt-1 block text-xs text-primary">{item.css}</code>

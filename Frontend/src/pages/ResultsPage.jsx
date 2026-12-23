@@ -1,4 +1,4 @@
-import FixStudio from '@/components/FixStudio';
+import FixWorkbench from '@/components/FixWorkbench';
 import DesignSystem from '@/components/DesignSystem';
 import RedesignPreview from '@/components/RedesignPreview';
 import SiteAudit from '@/components/SiteAudit';
@@ -501,7 +501,7 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           </div>
         )}
         <MarkerViewer key={analysis._id} design={analysis.design} markers={analysisMarkers} focusMarker={focusMarker} studioRef={!shared?studioRef:null} />
-        {!shared&&analysis.design?.fixStudio&&<FixStudio key={'fix-'+analysis._id} analysis={analysis} studioRef={studioRef}/>}
+        {!shared&&<FixWorkbench key={'fix-'+analysis._id} analysis={analysis} studioRef={studioRef}/>}
         {!shared&&analysis.design?.system&&<DesignSystem key={'system-'+analysis._id} system={analysis.design.system}/>}
         {!shared&&analysis.design?.sourceHost&&!analysis.design.system&&<p className="text-sm text-muted-foreground">Capture this URL again to extract its design system and check for interactive fixes.</p>}
         {!shared && <RedesignPreview key={'preview-'+analysis._id} analysis={analysis} />}

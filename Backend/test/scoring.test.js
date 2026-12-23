@@ -64,3 +64,18 @@ test("feedback identity isolates accounts, devices, targets and changed pixels",
     }
     assert.notEqual(feedbackKey(design, Buffer.from("changed")), key)
 })
+
+test("simulation preserves audit deductions and ignores unsupported historical scores", () => {
+    const { simulator } = require("../src/services/scoring")
+    const measured = { ...design, audit: { responsive: { overflow: 3 } } }
+    const report = { design: measured, issues: [{ rule: "font" }, suggestion], ...score(measured, []) }
+    const plan = simulator(report)
+    assert.equal(plan.base.layout, 65)
+    assert.deepEqual(plan.penalties, [{ typography: 35, ux: 15 }, {}])
+    assert.equal(simulator({ ...report, overallScore: 1 }), null)
+    assert.equal(simulator({ ...report, scoreMethod: undefined }), null)
+    const issues = Array(5).fill(suggestion)
+    const visual = simulator({ design: {}, issues, ...score({}, issues) })
+    assert.equal(visual.penalties.length, 5)
+    assert.equal(visual.penalties[0].layout, 30)
+})

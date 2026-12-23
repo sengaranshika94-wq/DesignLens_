@@ -1,6 +1,7 @@
 const { failure } = require("../config/log")
 const { randomUUID } = require("node:crypto")
 const designModel = require("../models/designModel")
+const { simulator } = require("../services/scoring")
 const jobs = require("../services/analysisJobs")
 const analysisModel = require("../models/analysisModel")
 
@@ -60,6 +61,7 @@ async function getAnalysis(req, res) {
         }
 
         const result = analysis.toObject()
+        result.simulator=simulator(result)
         const group = result.design.captureGroup
         delete result.design.captureGroup
         if (group) {

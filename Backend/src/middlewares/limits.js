@@ -15,6 +15,7 @@ exports.login = limit(20)
 exports.register = limit(10)
 exports.capture = limit(6, true)
 exports.upload = limit(30, true)
+exports.code = limit(12,true)
 exports.preview = limit(6,true)
 exports.analysis = limit(15, true)
 

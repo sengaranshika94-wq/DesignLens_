@@ -161,3 +161,47 @@ test('design system exports CSS, Tailwind and JSON with typed button values', as
   assert.equal(JSON.parse(config.slice('module.exports = '.length,-2)).theme.extend.colors['lens-1'],'#123456');
   assert.equal(JSON.parse(exportSystem(system,'Design tokens')[1]).buttons['lens-1'].borderRadius,'4px');
 });
+
+test('projection recomputes capped categories and rounds only the final score',async()=>{
+  const {project}=await import('../src/lib/fixCode.js');
+  const basis={base:{layout:100,ux:100},penalties:Array(5).fill({layout:30})};
+  assert.equal(project(basis,new Set([0])).total,50);
+  assert.equal(project(basis,new Set([0,1])).total,55);
+  assert.equal(project(basis,new Set([0,1,2,3,4])).total,100);
+  assert.equal(basis.base.layout,100);
+});
+test('selected actions share issue identities and generate all formats without embedding page text',async()=>{
+  const {choices,formats,snippet}=await import('../src/lib/fixCode.js');
+  const font={rule:'font',css:'font-size: 14px; line-height: 1.4;',label:'<script>'};
+  const {plans,extra}=choices({design:{fixStudio:{actions:[font,{rule:'explore'}]}},issues:[{},font]});
+  assert.deepEqual(plans.map(item=>item.index),[1,-1]);
+  assert.deepEqual(extra.map(item=>item.index),[0]);
+  for(const [i,format] of formats.entries()){
+    const code=snippet(plans,format);
+    assert.equal(code.includes('<script>'),false);
+    assert.ok(code.includes(['font-size: 14px','fontSize: "14px"','[font-size:14px]','satisfies CSSProperties'][i]));
+  }
+});
+
+test('exported styles parse as HTML CSS, React, TypeScript and compiled Tailwind utilities', async()=>{
+  const {snippet}=await import('../src/lib/fixCode.js');
+  const {transformWithEsbuild}=await import('vite');
+  const {default:postcss}=await import('postcss');
+  const {default:tailwind}=await import('tailwindcss');
+  const fixes=[
+    {name:'story-link',key:'action:0',styles:{color:'#555555','font-size':'14px','line-height':'1.4'}},
+    {name:'nav-row',key:'issue:1',parent:true,styles:{'align-items':'center','column-gap':'8px'}}
+  ];
+  for(const [format,extension] of [['React','js'],['Next.js','ts']]){
+    const result=await transformWithEsbuild(snippet(fixes,format),'styles.'+extension);
+    assert.match(result.code,/fontSize/);
+    assert.match(result.code,/columnGap/);
+  }
+  const html=snippet(fixes,'HTML + CSS');
+  const styles=[...html.matchAll(/<style>(.*?)<\/style>/gs)].map(match=>match[1]);
+  assert.equal(styles.length,2);
+  const css=postcss.parse(styles.join('\n'));
+  const raw=snippet(fixes,'Tailwind CSS');
+  const built=await postcss([tailwind({content:[{raw,extension:'html'}]})]).process('@tailwind utilities;',{from:undefined});
+  css.walkDecls(({prop,value})=>assert.ok(built.css.includes(prop+': '+value)));
+});

@@ -122,6 +122,7 @@ async function run() {
     assert.equal((await call("/analysis/dashboard")).total, 1)
     assert.equal((await call("/analysis/history?q=bird&limit=1")).total, 1)
     assert.equal((await call("/analysis/design/" + designId)).analyses.length, 1)
+    if (process.argv.includes("--code")) await checkVisualCode(path)
     if (process.argv.includes("--preview")) {
         const previewPath = path + "/preview"
         const preview = (await call(previewPath, "POST", { style: "balanced" })).preview
@@ -137,6 +138,7 @@ async function run() {
     assert.equal(publicReport.shareToken, undefined)
     assert.equal(publicReport.preview, undefined)
     assert.equal(publicReport.previewStyle, undefined)
+    assert.equal(publicReport.simulator, undefined)
     if (hackerNews) {
         assert.ok(publicReport.design.audit?.lab?.scores)
         assert.ok(publicReport.design.audit?.axe)
@@ -149,6 +151,126 @@ async function run() {
     await call("/auth/logout", "POST")
     await call("/auth/getUser", "GET", undefined, 401)
     console.log("Live workflow passed")
+}
+
+async function checkVisualCode(path) {
+    const { chromium } = require("playwright")
+    const browser = await chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const { analysis } = await call(path)
+        assert.equal(analysis.scoreMethod, "visual-v1")
+        assert.ok(analysis.issues.length)
+        const page = await browser.newPage({ viewport: { width: 390, height: 900 } })
+        await page
+            .context()
+            .addCookies([
+                { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
+            ])
+        await page.goto("http://localhost:5173/results/" + analysis._id)
+        const sim = page.getByRole("region", { name: "Improvement simulator" })
+        await sim.waitFor()
+        assert.equal(
+            Number(await sim.getByLabel("Projected score", { exact: true }).textContent()),
+            analysis.overallScore,
+        )
+        for (const box of await sim.getByRole("checkbox").all()) await box.check()
+        assert.equal(Number(await sim.getByLabel("Projected score", { exact: true }).textContent()), 100)
+        const generate = sim.getByRole("button", { name: "Generate AI code" })
+        await page.route(
+            "**/code",
+            (route) => route.fulfill({ status: 503, json: { message: "Test temporary outage" } }),
+            { times: 1 },
+        )
+        await generate.click()
+        await sim.getByText("Test temporary outage").waitFor()
+        await generate.click()
+        await sim.getByRole("button", { name: "Regenerate AI code" }).waitFor({ timeout: 155000 })
+        await sim.locator("pre").waitFor()
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        console.log(
+            "Visual projection, temporary error and real generation retry passed",
+            analysis.overallScore,
+            100,
+        )
+    } finally {
+        await browser.close()
+    }
+}
+
+async function checkCode(page, report) {
+    const sim = page.getByRole("region", { name: "Improvement simulator" })
+    const generator = sim.getByRole("region", { name: "Code generator" })
+    const current = sim.getByLabel("Current score", { exact: true })
+    const projected = sim.getByLabel("Projected score", { exact: true })
+    assert.equal(Number(await current.textContent()), report.overallScore)
+    const expected = Math.round(Object.values(report.simulator.base).reduce((a, b) => a + b) / 6)
+    assert.equal(Number(await projected.textContent()), expected)
+    console.log("Simulation", report.design.sourceHost, report.design.device, report.overallScore, expected)
+    const extra = sim.getByRole("checkbox")
+    if (await extra.count()) await extra.first().check()
+    assert.equal(Number(await projected.textContent()), expected)
+    for (const action of report.design.fixStudio.actions) {
+        assert.ok((await generator.locator("pre").innerText()).includes(action.css.split(";")[0]))
+    }
+    const response = page.waitForResponse((r) => r.url().endsWith("/" + report._id + "/code"), {
+        timeout: 155000,
+    })
+    await generator.getByRole("button", { name: "Generate AI code" }).click()
+    const res = await response
+    console.log("AI code", res.status())
+    if (res.status() === 200) {
+        const { fixes } = await res.json()
+        assert.equal(
+            fixes.length,
+            report.design.fixStudio.actions.length + Number(Boolean(await extra.count())),
+        )
+        await generator.getByRole("button", { name: "Regenerate AI code" }).waitFor()
+        console.log(
+            "Generated properties",
+            fixes.map((f) => Object.keys(f.styles)),
+        )
+    } else {
+        assert.equal(res.status(), 503)
+        await generator.getByRole("alert").waitFor()
+        if (process.argv.includes("--desktop-only")) throw Error("Desktop AI retry failed")
+    }
+    // Isolate the clipboard so live checks never overwrite the developer's clipboard.
+    await page.evaluate(() => {
+        let value = ""
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+                writeText: async (text) => {
+                    value = text
+                },
+                readText: async () => value,
+            },
+        })
+    })
+    for (const format of ["HTML + CSS", "React", "Tailwind CSS", "Next.js"]) {
+        await generator.getByRole("button", { name: format, exact: true }).click()
+        const code = await generator.locator("pre").textContent()
+        assert.ok(code.includes("dl-") || code.includes("export const") || code.includes("class="))
+        await generator.getByRole("button", { name: "Copy code" }).click()
+        await generator.getByText("Copied", { exact: true }).waitFor()
+        assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r", ""), code)
+        const [download] = await Promise.all([
+            page.waitForEvent("download"),
+            generator.getByRole("button", { name: "Download code" }).click(),
+        ])
+        assert.equal(require("node:fs").readFileSync(await download.path(), "utf8"), code)
+    }
+    const saved = (await call("/analysis/" + report._id)).analysis
+    assert.equal(saved.overallScore, report.overallScore)
+    await page
+        .getByRole("region", { name: "Interactive fix preview" })
+        .getByRole("button", { name: "Reset" })
+        .click()
+    assert.equal(Number(await projected.textContent()), report.overallScore)
+    console.log("Code export, clipboard, reset and saved score passed")
 }
 
 async function checkStudio() {
@@ -167,11 +289,13 @@ async function checkStudio() {
                 { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
             ])
         const saved = []
-        for (const [host, device] of [
-            ["news.ycombinator.com", "desktop"],
-            ["www.wikipedia.org", "desktop"],
-            ["news.ycombinator.com", "mobile"],
-        ]) {
+        for (const [host, device] of process.argv.includes("--desktop-only")
+            ? [["news.ycombinator.com", "desktop"]]
+            : [
+                  ["news.ycombinator.com", "desktop"],
+                  ["www.wikipedia.org", "desktop"],
+                  ["news.ycombinator.com", "mobile"],
+              ]) {
             const { design } = await call("/designs/capture", "POST", { url: "https://" + host, device }, 201)
             console.log(
                 host,
@@ -252,6 +376,7 @@ async function checkStudio() {
                 document.querySelector('[aria-label="Interactive fix preview"] img')?.src.startsWith("blob:"),
             )
             await image.evaluate((el) => el.decode())
+            if (process.argv.includes("--code")) await checkCode(page, report)
             const system = page.getByRole("region", { name: "Design system" })
             await studio.getByRole("button", { name: "Reset" }).click()
             await studio.getByRole("checkbox").first().check()
