@@ -6,7 +6,7 @@ function feedbackKey(design, image) {
     return createHash("sha256")
         .update(
             JSON.stringify([
-                "feedback-v1",
+                "feedback-v2",
                 String(design.user),
                 design.sourceHost,
                 design.device,
@@ -45,16 +45,19 @@ function penalty(issue, measured) {
     return { [key]: issue.severity === "high" ? 30 : issue.severity === "low" ? 9 : 18 }
 }
 
-function rubric(design, issues, measured) {
+function rubric(design, issues, measured, legacyContrast = false) {
     const base = Object.fromEntries(categories.map((k) => [k, 100]))
     if (measured) {
         const responsive = design.audit?.responsive
         if (responsive?.overflow > 1) base.layout -= 35
         if (design.device === "mobile" && responsive?.viewport === false) base.ux -= 25
         const violations = design.audit?.axe?.violations || []
+        // The audit can see text outside the sampled DOM elements. Only skip
+        // its contrast deduction when the more specific CSS penalty applies.
+        const contrastCovered = legacyContrast || issues.some(issue => issue.rule === "contrast")
         const other = new Set(
             violations
-                .filter((v) => v.id !== "color-contrast" && ["serious", "critical"].includes(v.impact))
+                .filter((v) => (!contrastCovered || v.id !== "color-contrast") && ["serious", "critical"].includes(v.impact))
                 .map((v) => v.id),
         )
         base.accessibility -= Math.min(35, other.size * 7)
@@ -94,8 +97,15 @@ function simulator(report) {
     if (
         actual.overallScore !== report.overallScore ||
         categories.some((k) => actual.categoryScores[k] !== report.categoryScores?.[k])
-    )
-        return null
+    ) {
+        if (report.scoreMethod !== "measured-v1") return null
+        // Preserve the simulator for reports saved before the audit fallback.
+        const legacy = rubric(report.design, report.issues, true, true)
+        const original = calculate(legacy)
+        if (original.overallScore !== report.overallScore ||
+            categories.some(k => original.categoryScores[k] !== report.categoryScores?.[k])) return null
+        return legacy
+    }
     return basis
 }
 

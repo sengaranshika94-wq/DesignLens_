@@ -28,6 +28,27 @@ function measure({ width, height, keepNodes=false }) {
             Boolean(node.textContent.trim()) &&
             !node.matches("input,textarea,select,script,style")
         const box = node.getBoundingClientRect()
+        // Verify one-line control text against the control and clipping ancestors.
+        // An AI guess about truncated text should not override painted geometry.
+        let labelFits = false
+        if (node.matches("button,a,[role=button]") && node.textContent.trim() &&
+            node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) {
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const ink = range.getBoundingClientRect()
+            const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.25
+            labelFits = ink.width > 0 && ink.height > 0 && ink.height <= line * 1.25 &&
+                ink.left >= box.left - 1 && ink.right <= box.right + 1 &&
+                ink.top >= box.top - 1 && ink.bottom <= box.bottom + 1
+            for (let el = node.parentElement; labelFits && el; el = el.parentElement) {
+                const css = getComputedStyle(el)
+                const rect = el.getBoundingClientRect()
+                if (css.overflowX !== "visible" && (ink.left < rect.left - 1 || ink.right > rect.right + 1))
+                    labelFits = false
+                if (css.overflowY !== "visible" && (ink.top < rect.top - 1 || ink.bottom > rect.bottom + 1))
+                    labelFits = false
+            }
+        }
         const row = node.parentElement
         const horizontal =
             row &&
@@ -35,6 +56,7 @@ function measure({ width, height, keepNodes=false }) {
             getComputedStyle(row).flexDirection === "row"
         if (horizontal && !groups.has(row)) groups.set(row, groups.size + 1)
         const result = {
+            labelFits,
             font: text ? parseFloat(style.fontSize) : 0,
             weight: Number(style.fontWeight),
             line: parseFloat(style.lineHeight) || 0,
@@ -109,7 +131,7 @@ function measure({ width, height, keepNodes=false }) {
         if (
             node.matches("a,small,time,label,p,h1,h2,h3,h4") &&
             !overlays.has(node) &&
-            node.childElementCount === 0 &&
+            (node.childElementCount === 0 || node.matches("a")) &&
             node.textContent.trim() &&
             style.backgroundColor === "rgba(0, 0, 0, 0)" &&
             style.backgroundImage === "none" &&
@@ -119,6 +141,24 @@ function measure({ width, height, keepNodes=false }) {
         ) {
             const range = document.createRange()
             range.selectNodeContents(node)
+            // A stretched navigation link may wrap its label in a span and
+            // include a trailing SVG. Anchor to the painted label, not the row.
+            if (node.childElementCount) {
+                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+                const runs = []
+                for (let run = walker.nextNode(); run; run = walker.nextNode()) {
+                    if (!run.textContent.trim() || run.parentElement.closest("svg,[hidden]")) continue
+                    const part = document.createRange()
+                    part.selectNodeContents(run)
+                    const rect = part.getBoundingClientRect()
+                    if (rect.width > 1 && rect.height > 1 && rect.left >= r.left - 1 && rect.right <= r.right + 1)
+                        runs.push(run)
+                }
+                if (runs.length) {
+                    range.setStart(runs[0], 0)
+                    range.setEnd(runs.at(-1), runs.at(-1).length)
+                }
+            }
             const textRect = range.getBoundingClientRect()
             if (
                 textRect.width >= 8 &&
@@ -186,7 +226,10 @@ function measure({ width, height, keepNodes=false }) {
             tag: overlay ? "overlay" : node.localName,
             label,
             hasCaption: Boolean(caption),
-            metrics: metrics(node, style),
+            metrics: {
+                ...metrics(node, style),
+                labelAtLeft: Boolean(textRange && Math.abs(r.left - node.getBoundingClientRect().left) <= 2),
+            },
             x: (x / width) * 100,
             y: (y / height) * 100,
             w: (r.width / width) * 100,

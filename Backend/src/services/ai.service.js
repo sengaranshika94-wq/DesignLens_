@@ -155,6 +155,7 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
 
             Only report issues that are clearly visible in the screenshot. Do not infer font stacks, source code, missing accessible names, or exact contrast ratios. Check adjacent text for a visible label before reporting a missing label.
 
+            Match each title to the actual problem in its description. Do not mistake the center of a link's clickable area for text alignment. Check the painted text. A visible border or icon alone does not establish a contrast failure. Do not call a label clipped if all its characters are visible. Do not recommend a styling change already present in the screenshot.
             Report only well-supported issues, in order of severity and then top to bottom. Do not fill a quota.
 
             Every issue must be UNIQUE.
@@ -348,6 +349,12 @@ function positionIssue(issue, elements) {
         if (overlays.length === 1) target = overlays[0]
         else if (target?.tag !== "overlay") target = undefined
     }
+    if (target?.metrics?.labelFits &&
+        /\b(?:overflow(?:ing|s)?|truncat(?:ed|ion)|clipp(?:ing|ed)|cut[ -]off|wraps?)\b/i.test(feedback.title) &&
+        /\b(?:text|label|word|letter|caption)\b/i.test(summary)) return null
+    if (target?.metrics?.labelAtLeft &&
+        /\bcent(?:er|re)[ -]?(?:aligned|alignment|justified)|\b(?:is|are) cent(?:er|re)d\b/i.test(summary))
+        return null
     if (target) {
         const { tag, label, x, y, w, h } = target
         return { ...feedback, position: { x, y }, element: { tag, label, w, h } }

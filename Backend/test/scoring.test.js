@@ -27,7 +27,7 @@ test("viewport and distinct serious violations deduct once and ignore performanc
         axe: { violations: [violation, violation, { id: "color-contrast", impact: "critical" }] },
     }
     const result = score({ ...design, device: "mobile", audit }, [])
-    assert.equal(result.categoryScores.accessibility, 93)
+    assert.equal(result.categoryScores.accessibility, 86)
     assert.equal(result.categoryScores.layout, 65)
     assert.equal(result.categoryScores.ux, 60)
     assert.deepEqual(
@@ -78,4 +78,21 @@ test("simulation preserves audit deductions and ignores unsupported historical s
     const visual = simulator({ design: {}, issues, ...score({}, issues) })
     assert.equal(visual.penalties.length, 5)
     assert.equal(visual.penalties[0].layout, 30)
+})
+
+test("audit-only contrast counts once and old simulations remain reproducible", () => {
+    const { simulator } = require("../src/services/scoring")
+    const violation = { id: "color-contrast", impact: "serious" }
+    const audit = { axe: { violations: [violation, violation] } }
+    const current = { ...design, audit }
+    const issues = [{ rule: "font" }]
+    const result = score(current, [])
+    assert.equal(result.categoryScores.accessibility, 93)
+    assert.equal(simulator({ design: current, issues, ...result }).base.accessibility, 93)
+    assert.equal(simulator({ design: current, issues, ...score(design, []) }).base.accessibility, 100)
+    const lowContrast = { ...element, metrics: {
+        confirmed: true, color: [210, 210, 210], background: [255, 255, 255], font: 16, weight: 400,
+    } }
+    const both = score({ ...current, captureElements: [lowContrast] }, [])
+    assert.equal(both.categoryScores.accessibility, 60)
 })

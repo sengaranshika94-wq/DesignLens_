@@ -13,6 +13,8 @@ function cleanMetrics(input) {
         const n = input[key]
         result[key] = Number.isFinite(n) && n >= 0 && n <= 10000 ? +n.toFixed(2) : 0
     }
+    if (input.labelAtLeft === true) result.labelAtLeft = true
+    if (input.labelFits === true) result.labelFits = true
     result.color = rgb(input.color)
     result.background = rgb(input.background)
     return result
