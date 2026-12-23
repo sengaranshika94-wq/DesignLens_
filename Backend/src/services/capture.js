@@ -239,7 +239,11 @@ async function render(input, signal, device) {
     const mobile = device === "mobile"
     const viewport = viewports[device]
     const read = createReader(signal, mobile ? mobileAgent : undefined)
-    const { url, response } = await read(input, "text/html,application/xhtml+xml")
+    const { url, response } = await read(input, "text/html,application/xhtml+xml").catch(error => {
+        if (error instanceof CaptureError || signal.aborted) throw error
+        failure("capture_connection_failed", error)
+        throw new CaptureError("Could not connect to this website. Try again or upload a screenshot.", 422)
+    })
     if (
         response.status !== 200 ||
         !/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers["content-type"])
@@ -263,6 +267,22 @@ async function render(input, signal, device) {
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-background-networking",
         ],
+    }).catch(error => {
+        const reason = /executable doesn't exist|executable.*not found/i.test(error.message)
+            ? "missing_browser"
+            : /no usable sandbox|failed to move to new namespace|sandboxing failed/i.test(error.message)
+              ? "sandbox_unavailable"
+              : /shared libraries|missing dependencies/i.test(error.message)
+                ? "missing_dependencies"
+                : "launch_failed"
+        failure("capture_" + reason, error)
+        const message = {
+            missing_browser: "The DesignLens capture browser is not installed.",
+            sandbox_unavailable: "The server could not isolate the capture browser.",
+            missing_dependencies: "The server is missing required browser components.",
+            launch_failed: "DesignLens could not start its capture browser.",
+        }[reason]
+        throw new CaptureError(message + " Try again later or upload a screenshot.", 503)
     })
     const close = () => browser.close().catch(() => {})
     signal.addEventListener("abort", close, { once: true })
@@ -381,7 +401,9 @@ async function captureWebsite(input, device = "desktop") {
         throw new CaptureError(
             controller.signal.aborted
                 ? "Capture timed out. Try a screenshot."
-                : "Could not render this site. Check the URL or upload a screenshot.",
+                : error.name === "TimeoutError"
+                  ? "The page took too long to render. Try again or upload a screenshot."
+                  : "This page could not be rendered. Try uploading a screenshot.",
             422,
         )
     } finally {

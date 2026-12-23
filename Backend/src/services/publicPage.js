@@ -49,6 +49,12 @@ function publicAddress(address) {
 async function resolveHost(host, resolver = dns) {
     const records = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)])
     const addresses = records.flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+    // Some networks refuse direct DNS queries but provide an OS resolver.
+    // Only request IPv4 on this fallback to avoid synthesized NAT64 routes.
+    if (!addresses.length && resolver.lookup && records.some(r => r.reason?.code === "ECONNREFUSED")) {
+        const fallback = await resolver.lookup(host, { all: true, family: 4 }).catch(() => [])
+        addresses.push(...fallback.map(record => record.address))
+    }
     if (!addresses.length) throw new CaptureError("Website not found. Check the domain and try again.", 422)
     if (!addresses.every(publicAddress)) throw new CaptureError(invalid)
     return addresses[0]

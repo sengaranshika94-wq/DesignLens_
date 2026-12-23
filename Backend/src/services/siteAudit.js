@@ -1,3 +1,4 @@
+require("../config/browser")
 const { failure } = require("../config/log")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
