@@ -150,3 +150,14 @@ test('a measured rule persists when its representative text changes', async () =
   const next={...first,element:{tag:'a',label:'2 minutes ago'}};
   assert.deepEqual(compareIssues([first],[next]).remaining,[{before:first,after:next}]);
 });
+
+test('design system exports CSS, Tailwind and JSON with typed button values', async () => {
+  const {exportSystem}=await import('../src/lib/designTokens.js');
+  const system={tokens:{colors:[{value:'#123456'}],fontSize:[{value:'14px'}],buttons:[{value:{borderRadius:'4px'}}]}};
+  const [,css]=exportSystem(system,'CSS variables');
+  assert.match(css,/--font-size-1: 14px/);
+  assert.match(css,/--button-1-border-radius: 4px/);
+  const [,config]=exportSystem(system,'Tailwind config');
+  assert.equal(JSON.parse(config.slice('module.exports = '.length,-2)).theme.extend.colors['lens-1'],'#123456');
+  assert.equal(JSON.parse(exportSystem(system,'Design tokens')[1]).buttons['lens-1'].borderRadius,'4px');
+});

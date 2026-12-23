@@ -54,6 +54,7 @@ async function run() {
     await call("/auth/profile", "PATCH", { username: username + "b", email })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (process.argv.includes("--studio")) return checkStudio()
     if (process.argv.includes("--consistency")) return checkConsistency()
     if (process.argv.includes("--compare")) return checkComparison()
     if (process.argv.includes("--devices")) {
@@ -148,6 +149,142 @@ async function run() {
     await call("/auth/logout", "POST")
     await call("/auth/getUser", "GET", undefined, 401)
     console.log("Live workflow passed")
+}
+
+async function checkStudio() {
+    const { chromium } = require("playwright")
+    const browser = await chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const page = await browser.newPage()
+        const errors = []
+        page.on("pageerror", (e) => errors.push(e.message))
+        await page
+            .context()
+            .addCookies([
+                { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
+            ])
+        const saved = []
+        for (const [host, device] of [
+            ["news.ycombinator.com", "desktop"],
+            ["www.wikipedia.org", "desktop"],
+            ["news.ycombinator.com", "mobile"],
+        ]) {
+            const { design } = await call("/designs/capture", "POST", { url: "https://" + host, device }, 201)
+            console.log(
+                host,
+                device,
+                "sample",
+                design.system?.sampled,
+                "colors",
+                design.system?.tokens.colors.length,
+                "actions",
+                design.fixStudio?.actions.map((i) => i.rule),
+                "variants",
+                Object.keys(design.fixStudio?.variants || {}),
+            )
+            assert.ok(design.system?.tokens.fontSize.length)
+            assert.ok(design.system.tokens.colors.length)
+            assert.equal(design.fixImages, undefined)
+            assert.ok(design.fixStudio)
+            const result = await call("/analysis/" + design._id, "POST", undefined, [201, 202])
+            const id = result.queued
+                ? (await awaitReports(saved.length + 1)).find((i) => i.design._id === design._id)._id
+                : result.analysis._id
+            const { analysis } = await call("/analysis/" + id)
+            assert.equal(analysis.design.fixImages, undefined)
+            const original = Buffer.from(await (await fetch(design.screenshotUrl)).arrayBuffer())
+            const meta = await sharp(original).metadata()
+            for (const mask of Object.keys(design.fixStudio.variants)) {
+                const url = base + "/analysis/" + id + "/fixes/" + mask
+                assert.equal((await fetch(url)).status, 401)
+                const res = await fetch(url, { headers: { cookie } })
+                assert.equal(res.status, 200)
+                const img = Buffer.from(await res.arrayBuffer())
+                const size = await sharp(img).metadata()
+                assert.equal(size.width, meta.width)
+                assert.equal(size.height, meta.height)
+                assert.ok(!img.equals(original))
+                if ((Number(mask) & (Number(mask) - 1)) === 0) {
+                    const action = design.fixStudio.actions[Math.log2(Number(mask))]
+                    const x = Math.round((meta.width * action.position.x) / 100)
+                    const y = Math.round((meta.height * action.position.y) / 100)
+                    const left = Math.max(0, x - 32),
+                        top = Math.max(0, y - 16)
+                    const rect = {
+                        left,
+                        top,
+                        width: Math.min(64, meta.width - left),
+                        height: Math.min(32, meta.height - top),
+                    }
+                    const pixels = (buffer) => sharp(buffer).extract(rect).raw().toBuffer()
+                    const before = await pixels(original)
+                    const after = await pixels(img)
+                    assert.ok(
+                        before.some((v, i) => Math.abs(v - after[i]) > 8),
+                        "No change at " + action.rule + " target",
+                    )
+                }
+            }
+            console.log("Browser renders checked", meta.width, meta.height)
+            saved.push(analysis)
+        }
+        if (process.argv.includes("--capture-only")) return
+        for (const report of saved) {
+            await page.goto("http://localhost:5173/results/" + report._id)
+            const studio = page.getByRole("region", { name: "Interactive fix preview" })
+            await studio.waitFor({ timeout: 90000 })
+            if (report.issues.some((i) => i.rule))
+                await page.getByRole("button", { name: "Preview this fix" }).click()
+            else await studio.getByRole("checkbox").first().check()
+            const image = studio.locator("img")
+            await page.waitForFunction(() =>
+                document.querySelector('[aria-label="Interactive fix preview"] img')?.src.startsWith("blob:"),
+            )
+            await image.evaluate((el) => el.decode())
+            for (const checkbox of await studio.getByRole("checkbox").all()) await checkbox.check()
+            await studio.getByRole("button", { name: "Original", exact: true }).click()
+            assert.equal(await image.getAttribute("src"), report.design.screenshotUrl)
+            await studio.getByRole("button", { name: "Preview", exact: true }).click()
+            await page.waitForFunction(() =>
+                document.querySelector('[aria-label="Interactive fix preview"] img')?.src.startsWith("blob:"),
+            )
+            await image.evaluate((el) => el.decode())
+            const system = page.getByRole("region", { name: "Design system" })
+            await studio.getByRole("button", { name: "Reset" }).click()
+            await studio.getByRole("checkbox").first().check()
+            await image.evaluate((el) => el.decode())
+            assert.match(await image.getAttribute("src"), /^blob:/)
+            await studio.getByRole("button", { name: "Actual size" }).click()
+            await system.getByRole("button", { name: /Explore all styles/ }).click()
+            for (const label of ["CSS variables", "Tailwind config", "Design tokens"]) {
+                const [download] = await Promise.all([
+                    page.waitForEvent("download"),
+                    system.getByRole("button", { name: label, exact: true }).click(),
+                ])
+                const file = require("node:fs").readFileSync(await download.path(), "utf8")
+                assert.ok(file.includes("color"))
+                if (label === "Design tokens") JSON.parse(file)
+            }
+            for (const width of [390, 1360]) {
+                await page.setViewportSize({ width, height: 900 })
+                await page.waitForTimeout(350)
+                assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+            }
+            console.log(
+                "Preview toggles and three exports passed",
+                report.design.sourceHost,
+                report.design.device,
+            )
+        }
+        assert.deepEqual(errors, [])
+    } finally {
+        await browser.close()
+        for (const design of await designs.find({ user: owner }))
+            await call("/designs/" + design._id, "DELETE")
+    }
 }
 
 async function checkConsistency() {

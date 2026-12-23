@@ -95,6 +95,14 @@ With both servers running, run `node Backend/scripts/live-compare.js --live` fro
 
 Private requests verify the signed token, expiry, account and session ID. Logout stores the session ID and expiration on the account and prunes expired entries. Other sessions on the same account stay active. Older tokens without a session ID require a new login.
 
+### Design system and interactive fixes
+
+Open a new URL report to explore computed colors, font stacks, weights, line heights, sizes, spacing, top-left radii, shadows and button styles. The sample covers up to 1,500 visible elements among the first 8,000 nodes. Counts represent observed uses in the captured region. Similar sizes and style variations are prompts for review. Export CSS variables, a Tailwind theme extension (.cjs), or JSON design tokens. Composite button styles appear in CSS and JSON.
+
+Choose **Preview this fix** on a supported marker or select changes in **Interactive fix preview**. Switch between original and preview, zoom to actual size, combine changes or reset. The capture browser tests one representative target per measured rule (contrast, small type, flex row spacing and alignment). A site without measured issues may offer an optional text enlargement experiment. Preview generation has a 12-second scheduling budget and 6 MB storage limit per design, so some combinations may be unavailable. The images are private, saved with the design, and deleted with it. Previews do not modify the website or score. Existing URL reports need a new capture. Uploaded screenshots keep their existing visual analysis and AI redesign options.
+
+With local servers running, use `npm.cmd --prefix Backend run test:live -- --studio` to test the browser workflow on Hacker News desktop and mobile and Wikipedia desktop. This uses configured services and removes test records on completion.
+
 ### Repeatable scoring
 
 New reports use the rounded average of six category scores. Each category starts at 100. For URL captures with text metrics, each CSS rule applies once regardless of how many elements repeat. Contrast deducts 25 or 40 accessibility points and 12 or 20 visual design points. Small text deducts 35 typography and 15 UX points. Tight controls deduct 25 UX and 15 layout points. Misalignment deducts 25 consistency and 15 layout points. Available audits deduct 35 layout points for overflow over one pixel, 25 UX points for a missing mobile viewport, and 7 accessibility points per distinct serious or critical non-contrast axe violation up to 35. Performance timing and Gemini suggestions do not affect these scores. A 100 means no deductions on available checks. This is a limited design rubric, not a certification.

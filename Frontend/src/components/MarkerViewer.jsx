@@ -11,7 +11,7 @@ const colors = {
   low: 'bg-blue-600',
 };
 
-export default function MarkerViewer({ design, markers, focusMarker }) {
+export default function MarkerViewer({ design, markers, focusMarker, studioRef }) {
   const [active, setActive] = useState(0);
   const [visible, setVisible] = useState(true);
   const [zoom, setZoom] = useState(false);
@@ -215,6 +215,8 @@ export default function MarkerViewer({ design, markers, focusMarker }) {
               )}
               <p className="text-muted-foreground">{current.description || current.whyItMatters}</p>
               <FindingEvidence key={current.number} issue={current} />
+              {studioRef && design?.fixStudio?.actions.some((a,i)=>a.rule===current.rule && Object.keys(design.fixStudio.variants).some(mask=>mask & (1<<i))) &&
+                <Button size="sm" onClick={()=>studioRef.current?.(current.rule)}>Preview this fix</Button>}
               {current.recommendation && (
                 <div className="rounded-lg bg-primary/5 p-3">
                   <h4 className="mb-1 font-semibold text-primary">Suggested change</h4>

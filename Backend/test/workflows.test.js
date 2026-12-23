@@ -729,3 +729,18 @@ test("protected routes reject expired, incomplete, revoked and invalid sessions"
         assert.equal(res.headers.get("cache-control"),"no-store")
     }
 })
+
+test("preview images require the report owner and a valid combination", async t => {
+    t.mock.method(analyses, "findById", () => ({ select: async () => ({ design: id }) }))
+    const lookup = t.mock.method(designs.collection, "findOne", async (filter,options) => {
+        assert.equal(String(filter.user), user)
+        assert.equal(filter._id,id)
+        assert.deepEqual(options.projection,{"fixImages.1":1})
+        return null
+    })
+    const path="/analysis/"+id+"/fixes/"
+    assert.equal((await send(path+"0",undefined,"GET")).status,404)
+    assert.equal((await send(path+"16",undefined,"GET")).status,404)
+    assert.equal((await send(path+"1",undefined,"GET")).status,404)
+    assert.equal(lookup.mock.calls.length,1)
+})

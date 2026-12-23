@@ -1,3 +1,5 @@
+const {sampleStyles,extract}=require("./designSystem")
+const {renderFixes}=require("./fixStudio")
 const { auditPage, warmUp } = require("./siteAudit")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
@@ -16,7 +18,7 @@ const maxHeight = 7200
 let busy = false
 
 // Runs in the page. Store only short, visible labels and normalized rectangles.
-function measure({ width, height }) {
+function measure({ width, height, keepNodes=false }) {
     const elements = []
     const groups = new Map()
     function metrics(node, style) {
@@ -89,6 +91,7 @@ function measure({ width, height }) {
         if (node.matches("li") && node.querySelector("a,button")) continue
         if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
         let r = node.getBoundingClientRect()
+        let textRange
         const style = getComputedStyle(node)
         if (
             r.width < 8 ||
@@ -126,6 +129,7 @@ function measure({ width, height }) {
                 textRect.top >= 0 &&
                 textRect.bottom <= height
             ) {
+                textRange = range
                 r = textRect
             }
         }
@@ -178,6 +182,7 @@ function measure({ width, height }) {
             .slice(0, 72)
         if (!overlay && !label && !node.matches("img,input,textarea,select")) continue
         elements.push({
+            ...(keepNodes?{node,textRange}:{}),
             tag: overlay ? "overlay" : node.localName,
             label,
             hasCaption: Boolean(caption),
@@ -205,7 +210,7 @@ function spreadElements(elements) {
     return [...sample(primary, keep), ...sample(secondary, 180 - keep)]
 }
 
-function cleanElements(raw) {
+function cleanElements(raw, includeIndex=false) {
     if (!Array.isArray(raw)) return []
     return spreadElements(
         raw.filter(
@@ -215,7 +220,8 @@ function cleanElements(raw) {
                 typeof e.tag === "string" &&
                 [e.x, e.y, e.w, e.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 100),
         ),
-    ).map(({ tag, label, hasCaption, metrics, x, y, w, h }, i) => ({
+    ).map(({ tag, label, hasCaption, metrics, x, y, w, h,index }, i) => ({
+        ...(includeIndex ? {index}:{}),
         id: i + 1,
         tag: tag.slice(0, 16),
         label: label.slice(0, 72),
@@ -329,7 +335,10 @@ async function render(input, signal, device) {
             maxHeight,
             Math.ceil(Math.max(mobile ? visibleHeight : viewport.height, full)),
         )
-        const elements = cleanElements(await page.evaluate(measure, { width, height }))
+        const entries=await page.evaluateHandle(measure,{width,height,keepNodes:true})
+        const raw=await entries.evaluate(items=>items.map(({node:_node,textRange:_range,...item},index)=>({...item,index})))
+        const elements=cleanElements(raw,true)
+        const system=await page.evaluate(sampleStyles,{width,height}).then(extract).catch(()=>null)
         let buffer = await page.screenshot({
             type: "jpeg",
             quality: 86,
@@ -343,8 +352,14 @@ async function render(input, signal, device) {
         }
         if (buffer.length > 10 * 1024 * 1024) throw new CaptureError("Screenshot exceeds 10 MB.", 422)
         await checkBackgrounds(buffer, elements)
+        const studio=await renderFixes(page,entries,elements,{x:0,y:0,width,height},buffer,viewport.width).catch(error=>{
+            failure("fix_studio_unavailable",error)
+            return {}
+        })
+        await entries.dispose()
+        for(const element of elements)delete element.index
         const audit = await auditPage(page,url.href,resources,viewport,mobile)
-        return { buffer, elements, audit, sourceHost: url.hostname, truncated: full > height }
+        return { buffer, elements, audit, system,...studio, sourceHost: url.hostname, truncated: full > height }
     } finally {
         signal.removeEventListener("abort", close)
         await close()
