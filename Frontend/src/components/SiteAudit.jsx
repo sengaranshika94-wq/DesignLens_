@@ -25,6 +25,9 @@ export default function SiteAudit({ design }) {
     <section className="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div>
         <h2 className="text-lg font-semibold">Browser audit</h2>
+        {audit.lightweight && (
+          <p className="mt-2 text-sm">The first capture stalled. This retry reduced visual effects, so filters and shadows may differ.</p>
+        )}
         <p className="mt-1 text-sm text-muted-foreground">
           Lighthouse lab scores for the {design.device || 'desktop'} layout. Replayed resources exclude real
           network latency and may omit blocked content. These scores are separate from the AI assessment.

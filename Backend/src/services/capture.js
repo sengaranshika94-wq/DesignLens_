@@ -4,7 +4,8 @@ const { auditPage, warmUp } = require("./siteAudit")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
 const { createReader, publicURL, CaptureError } = require("./publicPage")
-const { failure } = require("../config/log")
+const { failure, log } = require("../config/log")
+const { motionControl, settlePage, checkContent, pageState } = require("./rendering")
 
 const { cleanMetrics, checkBackgrounds } = require("./cssAudit")
 const sharp = require("sharp")
@@ -96,6 +97,24 @@ function measure({ width, height, keepNodes=false }) {
         "h1,h2,h3,h4,p,button,a,input,select,textarea,img,label,nav,footer,[role=button],li,pre,small,time,blockquote,dialog,[role=dialog]"
     const nodes = new Set(document.querySelectorAll(selector))
     const overlays = new Set()
+    const icons = new Map()
+    // Icon-only docks often use a pointer wrapper instead of a native button.
+    for (const svg of document.querySelectorAll("svg")) {
+        let control = svg.closest("button,a,[role=button]")
+        if (!control) {
+            control = svg.parentElement
+            if (!control || getComputedStyle(control).cursor !== "pointer") continue
+            while (control.parentElement && getComputedStyle(control.parentElement).cursor === "pointer")
+                control = control.parentElement
+        }
+        const rect = control.getBoundingClientRect()
+        if (rect.width > 144 || rect.height > 144 || rect.width < 12 || rect.height < 12) continue
+        const hint = control.getAttribute("aria-label") || control.getAttribute("title") ||
+            svg.getAttribute("aria-label") || svg.querySelector("title")?.textContent ||
+            control.querySelector("p,[role=tooltip]")?.textContent
+        icons.set(control, hint?.trim().slice(0, 64) || "Icon")
+        nodes.add(control)
+    }
     // Floating panels may live in custom elements with their own shadow tree.
     for (const node of document.querySelectorAll("body *")) {
         if (node.shadowRoot) {
@@ -115,6 +134,12 @@ function measure({ width, height, keepNodes=false }) {
         let r = node.getBoundingClientRect()
         let textRange
         const style = getComputedStyle(node)
+        let clipped
+        if (icons.has(node) && r.right > 0 && r.left < width && (r.left < -1 || r.right > width + 1)) {
+            clipped = r.left < 0 ? "left" : "right"
+            const left = Math.max(0, r.left), right = Math.min(width, r.right)
+            r = { top: r.top, bottom: r.bottom, height: r.height, left, right, width: right - left }
+        }
         if (
             r.width < 8 ||
             r.height < 8 ||
@@ -208,13 +233,14 @@ function measure({ width, height, keepNodes=false }) {
         // biome-ignore lint/performance/useDomNodeTextContent: measure rendered text only.
         const visibleText = node.innerText
         const label = (
-            visibleText ||
+            (icons.has(node) && !node.matches("button,a,[role=button]") ? icons.get(node) : visibleText) ||
             caption ||
             // biome-ignore lint/performance/useDomNodeTextContent: measure rendered text only.
             node.shadowRoot?.querySelector("p,button,h2")?.innerText ||
             node.getAttribute("alt") ||
             node.getAttribute("aria-label") ||
             node.getAttribute("placeholder") ||
+            icons.get(node) ||
             ""
         )
             .trim()
@@ -223,8 +249,9 @@ function measure({ width, height, keepNodes=false }) {
         if (!overlay && !label && !node.matches("img,input,textarea,select")) continue
         elements.push({
             ...(keepNodes?{node,textRange}:{}),
-            tag: overlay ? "overlay" : node.localName,
+            tag: overlay ? "overlay" : icons.has(node) && node.localName === "div" ? "icon" : node.localName,
             label,
+            ...(clipped ? { clipped } : {}),
             hasCaption: Boolean(caption),
             metrics: {
                 ...metrics(node, style),
@@ -263,9 +290,10 @@ function cleanElements(raw, includeIndex=false) {
                 typeof e.tag === "string" &&
                 [e.x, e.y, e.w, e.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 100),
         ),
-    ).map(({ tag, label, hasCaption, metrics, x, y, w, h,index }, i) => ({
+    ).map(({ tag, label, hasCaption, metrics, x, y, w, h,index,clipped }, i) => ({
         ...(includeIndex ? {index}:{}),
         id: i + 1,
+        ...(clipped === "left" || clipped === "right" ? { clipped } : {}),
         tag: tag.slice(0, 16),
         label: label.slice(0, 72),
         ...(metrics ? { metrics: cleanMetrics(metrics) } : {}),
@@ -277,7 +305,8 @@ function cleanElements(raw, includeIndex=false) {
     }))
 }
 
-async function render(input, signal, device) {
+async function render(input, signal, device, _verifyOnly, progress, lightweight) {
+    progress(lightweight ? "retry" : "loading")
     warmUp()
     const mobile = device === "mobile"
     const viewport = viewports[device]
@@ -339,6 +368,7 @@ async function render(input, signal, device) {
             reducedMotion: "reduce",
             deviceScaleFactor: 1,
         })
+        await context.addInitScript(motionControl, lightweight)
         const page = await context.newPage()
         context.on("page", (popup) => {
             if (popup !== page) popup.close().catch(() => {})
@@ -369,23 +399,10 @@ async function render(input, signal, device) {
                 await route.abort().catch(() => {})
             }
         })
-        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 24000 })
-        await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {})
-        await page.evaluate(async (cap) => {
-            for (let y = 0; y < Math.min(cap, document.documentElement.scrollHeight); y += 800) {
-                window.scrollTo({ top: y, behavior: "instant" })
-                await new Promise((resolve) => setTimeout(resolve, 95))
-            }
-            window.scrollTo({ top: 0, behavior: "instant" })
-        }, maxHeight)
-        await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {})
-        await page
-            .addStyleTag({ content: "* { animation: none !important; transition: none !important }" })
-            .catch(() => {})
-        await page.evaluate(
-            () =>
-                new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-        )
+        progress(lightweight ? "retry" : "rendering")
+        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 18000 })
+        await settlePage(page, maxHeight, lightweight)
+        progress("measuring")
         // A mobile browser can zoom out for pages without a viewport meta tag.
         // Use that same CSS rectangle for both measurement and image clipping.
         const { full, visibleWidth, visibleHeight } = await page.evaluate(() => ({
@@ -402,25 +419,30 @@ async function render(input, signal, device) {
         const raw=await entries.evaluate(items=>items.map(({node:_node,textRange:_range,...item},index)=>({...item,index})))
         const elements=cleanElements(raw,true)
         const system=await page.evaluate(sampleStyles,{width,height}).then(extract).catch(()=>null)
+        progress("screenshot")
+        const state = await page.evaluate(pageState)
         let buffer = await page.screenshot({
             type: "jpeg",
             quality: 86,
-            animations: "disabled",
+            animations: "allow",
             fullPage: true,
             clip: { x: 0, y: 0, width, height },
-            timeout: 15000,
+            timeout: lightweight ? 15000 : 10000,
         })
         if (mobile && (await sharp(buffer).metadata()).width !== viewport.width) {
             buffer = await sharp(buffer).resize({ width: viewport.width }).jpeg({ quality: 90 }).toBuffer()
         }
         if (buffer.length > 10 * 1024 * 1024) throw new CaptureError("Screenshot exceeds 10 MB.", 422)
+        await checkContent(buffer, state)
         await checkBackgrounds(buffer, elements)
+        progress("previews")
         const studio=await renderFixes(page,entries,elements,{x:0,y:0,width,height},buffer,viewport.width).catch(error=>{
             failure("fix_studio_unavailable",error)
             return {}
         })
         await entries.dispose()
         for(const element of elements)delete element.index
+        progress("audit")
         const audit = await auditPage(page,url.href,resources,viewport,mobile)
         return { buffer, elements, audit, system,...studio, sourceHost: url.hostname, truncated: full > height }
     } finally {
@@ -429,7 +451,7 @@ async function render(input, signal, device) {
     }
 }
 
-async function captureWebsite(input, device = "desktop") {
+async function captureWebsite(input, device = "desktop",verifyOnly=false, onProgress = () => {}) {
     if (device !== "desktop" && device !== "mobile") throw new CaptureError("Choose desktop or mobile.")
     publicURL(input)
     if (busy) throw new CaptureError("Another page is being captured. Please retry shortly.", 429)
@@ -437,7 +459,24 @@ async function captureWebsite(input, device = "desktop") {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 100000)
     try {
-        return await render(input, controller.signal, device)
+        let stage, at = Date.now()
+        const progress = next => {
+            if (stage) log("capture_stage", { stage, device, durationMs: Date.now() - at })
+            stage = next
+            at = Date.now()
+            onProgress(stage)
+        }
+        for (const lightweight of [false, true]) {
+            try {
+                const snapshot = await render(input, controller.signal, device,verifyOnly, progress, lightweight)
+                progress("saving")
+                if (lightweight && snapshot.audit) snapshot.audit.lightweight = true
+                return snapshot
+            } catch (error) {
+                log("capture_stage_failed", { stage, device, lightweight, durationMs: Date.now() - at }, "error")
+                if (lightweight || controller.signal.aborted || !(error.incomplete || error.name === "TimeoutError")) throw error
+            }
+        }
     } catch (error) {
         if (error instanceof CaptureError) throw error
         failure("capture_failed", error)

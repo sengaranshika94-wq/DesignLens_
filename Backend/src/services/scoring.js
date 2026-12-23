@@ -6,7 +6,7 @@ function feedbackKey(design, image) {
     return createHash("sha256")
         .update(
             JSON.stringify([
-                "feedback-v2",
+                "feedback-v3",
                 String(design.user),
                 design.sourceHost,
                 design.device,
@@ -28,6 +28,8 @@ function penalty(issue, measured) {
                     : { accessibility: 25, visualDesign: 12 }
             case "font":
                 return { typography: 35, ux: 15 }
+            case "clipped":
+                return { ux: 20 }
             case "gap":
                 return { ux: 25, layout: 15 }
             case "alignment":

@@ -106,14 +106,15 @@ async function execute(design, job, background) {
             const existing = await reports.findOne({ _id: design.runId, design: design._id })
             if (existing) return await complete(job, existing)
         }
-        const response = await fetch(design.screenshotUrl, { signal: AbortSignal.timeout(30000) })
-        if (!response.ok) throw new Error("Failed to download screenshot")
-        const result = await saveReport(
-            design,
-            Buffer.from(await response.arrayBuffer()),
-            response.headers.get("content-type"),
-            background,
-        )
+        let image = require("./imageHandoff").take(design)
+        let mimeType = "image/jpeg"
+        if (!image) {
+            const response = await fetch(design.screenshotUrl, { signal: AbortSignal.timeout(30000) })
+            if (!response.ok) throw new Error("Failed to download screenshot")
+            image = Buffer.from(await response.arrayBuffer())
+            mimeType = response.headers.get("content-type")
+        }
+        const result = await saveReport(design, image, mimeType, background)
         if (!result) return await queue(job, count, new Date(unavailableUntil))
         return await complete(job, result)
     } catch (error) {

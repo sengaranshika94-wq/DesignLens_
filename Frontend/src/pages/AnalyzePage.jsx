@@ -33,6 +33,7 @@ export default function AnalyzePage() {
   const { user } = useAuth();
 
   const [device, setDevice] = useState('desktop');
+  const [stage, setStage] = useState('loading');
   const [runningDevice, setRunningDevice] = useState('desktop');
   const [pair, setPair] = useState(null);
   const [isUrl, setIsUrl] = useState(true);
@@ -136,9 +137,10 @@ export default function AnalyzePage() {
       if (both) setPair(batch);
       for (const current of queue) {
         setRunningDevice(current);
+        setStage('loading');
         if (!designId) {
           const uploaded = isUrl
-            ? await captureDesign(url.trim(), trimmedTitle, current, batch?.group)
+            ? await captureDesign(url.trim(), trimmedTitle, current, batch?.group, setStage)
             : await createDesign(selectedFile, trimmedTitle);
           designId = uploaded?.design?._id;
           if (!designId) throw new Error('Missing design ID after upload.');
@@ -420,6 +422,7 @@ export default function AnalyzePage() {
           {/* Real analysis loading state */}
           {isAnalyzing && (
             <AnalyzingState
+              stage={stage}
               device={runningDevice}
               both={device === 'both'}
               isUrl={isUrl}
@@ -462,11 +465,29 @@ export default function AnalyzePage() {
   );
 }
 
-function AnalyzingState({ title, uploaded, isUrl, device, both }) {
+const captureStages = {
+  loading: 'Connecting to the website',
+  rendering: 'Loading page content and fonts',
+  measuring: 'Locating visible elements',
+  screenshot: 'Checking the screenshot',
+  retry: 'Retrying with fewer visual effects',
+  previews: 'Preparing fix previews',
+  audit: 'Checking accessibility and layout',
+  saving: 'Saving the capture',
+  reconnecting: 'Reconnecting to your capture',
+};
+
+function AnalyzingState({ title, uploaded, isUrl, device, both, stage }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const activeStep = uploaded ? 1 : 0;
   const steps = [
     isUrl
-      ? { label: 'Capture ' + device + ' page', description: 'Render the page and run Lighthouse and axe checks' }
+      ? { label: 'Capture ' + device + ' page', description: 'Capture the visible design and check accessibility' }
       : { label: 'Upload screenshot', description: 'Save your screenshot and design name' },
     { label: 'Analyze design', description: 'Evaluate your screenshot and save recommendations' },
   ];
@@ -497,11 +518,12 @@ function AnalyzingState({ title, uploaded, isUrl, device, both }) {
             {uploaded
               ? 'Analyzing your design...'
               : isUrl
-                ? 'Capturing website...'
+                ? captureStages[stage] || 'Capturing website...'
                 : 'Uploading screenshot...'}
           </span>
         </h2>
 
+        <p className="mt-2 text-xs tabular-nums text-muted-foreground">{seconds}s elapsed</p>
         {title && <p className="mt-1 max-w-md truncate text-sm font-medium text-primary">{title}</p>}
 
         <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">

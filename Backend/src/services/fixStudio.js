@@ -5,6 +5,7 @@ const { failure } = require("../config/log")
 function plan(elements) {
     const actions = []
     for (const issue of checks(elements)) {
+        if (issue.rule === "clipped") continue
         const e = elements.find(
             (item) =>
                 item.x === issue.position.x &&
@@ -107,7 +108,7 @@ async function renderFixes(page, entries, elements, clip, original, outputWidth)
             let image = await page.screenshot({
                 type: "jpeg",
                 quality: 86,
-                animations: "disabled",
+                animations: "allow",
                 fullPage: true,
                 clip,
                 timeout: 4500,

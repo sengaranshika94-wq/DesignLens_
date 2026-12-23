@@ -128,6 +128,16 @@ function checks(elements) {
     for (const e of elements) {
         const m = e.metrics
         if (!m) continue
+        if (e.clipped) {
+            add("clipped", e, 1, {
+                category: "UX",
+                severity: "medium",
+                title: "Partially visible control",
+                description: "Part of this control falls outside the captured viewport. Check if scrolling is intentional.",
+                measurement: "Clipped at the " + e.clipped + " edge",
+                recommendation: "Keep controls within the viewport or provide a clear way to scroll to them.",
+            })
+        }
         if (m.confirmed && m.color && m.background) {
             const ratio = contrast(m.color, m.background)
             const target = m.font >= 24 || (m.weight >= 700 && m.font >= 56 / 3) ? 3 : 4.5
@@ -244,6 +254,8 @@ function combine(issues, elements, measured = checks(elements)) {
                     el.x === issue.position.x && el.y === issue.position.y && el.tag === issue.element.tag,
             )
         const title = issue.title || ""
+        if (measured.some(m => m.rule === "clipped") && /clipp|cut off|off.screen|overflow|truncat/i.test(title) &&
+            (e?.clipped || /dock|icon|navigation/i.test(title))) continue
         const textContrast =
             /contrast|faint text/i.test(title) &&
             !/border|outline|icon|image|illustration|focus ring/i.test(title)

@@ -17,9 +17,9 @@ async function captureDesign(req, res) {
     if (typeof title !== "string" || title.trim().length > 80) {
         return res.status(400).json({ message: "Design name must be 80 characters or less." })
     }
-    try {
-        const { buffer, elements, audit, sourceHost, truncated,system,fixStudio,fixImages } = await captureWebsite(url, device)
-        return saveDesign(req, res, buffer, "jpeg", title.trim() || sourceHost.slice(0, 80), {
+    const run = async progress => {
+        const { buffer, elements, audit, sourceHost, truncated,system,fixStudio,fixImages } = await captureWebsite(url, device, false, progress)
+        return storeDesign(req.user.id, buffer, "jpeg", title.trim() || sourceHost.slice(0, 80), {
             sourceHost,
             system,fixStudio,fixImages,
             audit,
@@ -28,17 +28,29 @@ async function captureDesign(req, res) {
             truncated,
             captureElements: elements,
         })
+    }
+    if (req.body?.background === true) {
+        const job = require("../services/captureJobs").start(req.user.id, run)
+        return res.status(202).json({ job, stage: "loading" })
+    }
+    try {
+        return res.status(201).json(await run())
     } catch (err) {
         if (err instanceof CaptureError) return res.status(err.status).json({ message: err.message })
         throw err
     }
 }
 
-function createDesign(req, res) {
-    return saveDesign(req, res, req.file.buffer, req.file.extension, req.body.title.trim())
+async function createDesign(req, res) {
+    try {
+        return res.status(201).json(await storeDesign(req.user.id, req.file.buffer, req.file.extension, req.body.title.trim()))
+    } catch (error) {
+        if (error instanceof CaptureError) return res.status(error.status).json({ message: error.message })
+        throw error
+    }
 }
 
-async function saveDesign(req, res, buffer, extension, title, capture = {}) {
+async function storeDesign(owner, buffer, extension, title, capture = {}) {
     let upload
     try {
         upload = await imagekit.files.upload({
@@ -48,18 +60,19 @@ async function saveDesign(req, res, buffer, extension, title, capture = {}) {
         if (!upload.fileId || !upload.url) throw new Error("Incomplete ImageKit response")
 
         const design = await designModel.create({
-            user: req.user.id,
+            user: owner,
             title,
             ...capture,
             screenshotUrl: upload.url,
             imagekitFileId: upload.fileId,
         })
+        require("../services/imageHandoff").remember(design, buffer)
         const result = design.toObject()
         delete result.imagekitFileId
         delete result.fixImages
         delete result.captureElements
         delete result.captureGroup
-        return res.status(201).json({ message: "Design created successfully", design: result })
+        return { message: "Design created successfully", design: result }
     } catch (err) {
         if (upload?.fileId) {
             await imagekit.files
@@ -67,7 +80,7 @@ async function saveDesign(req, res, buffer, extension, title, capture = {}) {
                 .catch((error) => failure("upload_rollback_failed", error))
         }
         failure("upload_failed", err)
-        return res.status(500).json({ message: "Failed to upload design" })
+        throw new CaptureError("Failed to upload design", 500)
     }
 }
 
