@@ -369,7 +369,7 @@ async function render(input, signal, device) {
                 await route.abort().catch(() => {})
             }
         })
-        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 16000 })
+        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 24000 })
         await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {})
         await page.evaluate(async (cap) => {
             for (let y = 0; y < Math.min(cap, document.documentElement.scrollHeight); y += 800) {
@@ -408,7 +408,7 @@ async function render(input, signal, device) {
             animations: "disabled",
             fullPage: true,
             clip: { x: 0, y: 0, width, height },
-            timeout: 7000,
+            timeout: 15000,
         })
         if (mobile && (await sharp(buffer).metadata()).width !== viewport.width) {
             buffer = await sharp(buffer).resize({ width: viewport.width }).jpeg({ quality: 90 }).toBuffer()

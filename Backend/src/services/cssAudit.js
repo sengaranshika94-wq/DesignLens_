@@ -23,21 +23,25 @@ function cleanMetrics(input) {
 // Reject covered text or a background that disagrees with the screenshot.
 // JPEG samples are only corroboration. Ratios use the original sRGB values.
 async function checkBackgrounds(buffer, elements) {
-    if (!elements.some((e) => e.metrics?.font && e.metrics.color)) return
+    if (!elements.some((e) => e.metrics?.color && (e.metrics.font || e.tag === "p"))) return
     const {
         data,
         info: { width, height },
     } = await sharp(buffer).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true })
-    for (const { x, y, w, h, metrics: m } of elements) {
-        if (!m?.color || !m.font) continue
+    for (const { tag, x, y, w, h, metrics: m } of elements) {
+        // Inline links can split a paragraph into multiple text runs. Use
+        // line height for warning review only, never as a measured font size.
+        const inlineParagraph = tag === "p" && !m?.font && m?.line > 0 && !m.background
+        if (!m?.color || (!m.font && !inlineParagraph)) continue
         // For gradients, only veto speculative AI text contrast warnings when
         // each strip has a strongly contrasting backdrop and visible ink.
         // Never report a verified ratio or award points from JPEG estimates.
         const left = Math.max(0, Math.ceil(((x - w / 2) * width) / 100))
         const span = Math.min(width - left, Math.ceil((w * width) / 100))
-        const dark = contrast(m.color, [45, 45, 45]) >= 7
+        const darkLimit = contrast(m.color, [85, 85, 85]) >= 7 ? 85 : 45
+        const dark = contrast(m.color, [darkLimit, darkLimit, darkLimit]) >= 7
         const light = contrast(m.color, [220, 220, 220]) >= 7
-        const strips = !m.background && (dark || light) && span >= 24 && h * height / 100 <= m.font * 2
+        const strips = !m.background && (dark || light) && span >= 24 && h * height / 100 <= (inlineParagraph ? m.line + 1 : m.font * 2)
             ? Array.from({ length: Math.ceil(span / 24) }, () => ({ total: 0, strong: 0 }))
             : null
         if (!m.background && !strips) continue
@@ -61,7 +65,7 @@ async function checkBackgrounds(buffer, elements) {
                 if (strips) {
                     const strip = strips[Math.min(strips.length - 1, Math.floor((i - left) * strips.length / span))]
                     strip.total++
-                    if (dark ? Math.max(data[offset], data[offset+1], data[offset+2]) <= 45
+                    if (dark ? Math.max(data[offset], data[offset+1], data[offset+2]) <= darkLimit
                         : Math.min(data[offset], data[offset+1], data[offset+2]) >= 220) strip.strong++
                 }
                 if (m.background && near(m.background, 12)) matches++

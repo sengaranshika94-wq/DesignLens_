@@ -113,3 +113,14 @@ test("gradient pixels can contradict a speculative warning without producing a v
         assert.equal(combine([{ ...ai, title: "Low icon contrast" }], [e]).length, 1)
     }
 })
+
+test("white paragraph text with inline links is reviewed without assuming a font size", async () => {
+    const e = { ...sample, metrics: { color: white, font: 0, line: 36 } }
+    const buffer = await sharp({ create: { width: 108, height: 36, channels: 3, background: "#323944" } })
+        .composite([{ input: Buffer.from('<svg width="108" height="36"><rect y="8" width="108" height="3" fill="#fff"/></svg>') }])
+        .png().toBuffer()
+    await checkBackgrounds(buffer, [e])
+    assert.equal(e.metrics.strongBackdrop, true)
+    assert.equal(e.metrics.font, 0)
+    assert.deepEqual(checks([e]), [])
+})
