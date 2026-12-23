@@ -1,3 +1,4 @@
+const {identities}=require("./verification")
 const {sampleStyles,extract}=require("./designSystem")
 const {renderFixes}=require("./fixStudio")
 const { auditPage, warmUp } = require("./siteAudit")
@@ -248,7 +249,7 @@ function measure({ width, height, keepNodes=false }) {
             .slice(0, 72)
         if (!overlay && !label && !node.matches("img,input,textarea,select")) continue
         elements.push({
-            ...(keepNodes?{node,textRange}:{}),
+            ...(keepNodes?{node,textRange,identity:node.id||node.getAttribute("href")||""}:{}),
             tag: overlay ? "overlay" : icons.has(node) && node.localName === "div" ? "icon" : node.localName,
             label,
             ...(clipped ? { clipped } : {}),
@@ -305,9 +306,9 @@ function cleanElements(raw, includeIndex=false) {
     }))
 }
 
-async function render(input, signal, device, _verifyOnly, progress, lightweight) {
+async function render(input, signal, device, verifyOnly, progress, lightweight) {
     progress(lightweight ? "retry" : "loading")
-    warmUp()
+    if(!verifyOnly)warmUp()
     const mobile = device === "mobile"
     const viewport = viewports[device]
     const read = createReader(signal, mobile ? mobileAgent : undefined)
@@ -418,7 +419,9 @@ async function render(input, signal, device, _verifyOnly, progress, lightweight)
         const entries=await page.evaluateHandle(measure,{width,height,keepNodes:true})
         const raw=await entries.evaluate(items=>items.map(({node:_node,textRange:_range,...item},index)=>({...item,index})))
         const elements=cleanElements(raw,true)
-        const system=await page.evaluate(sampleStyles,{width,height}).then(extract).catch(()=>null)
+        const targetKeys=identities(raw,elements)
+        const finalAddress=page.url()
+        const system=verifyOnly?null:await page.evaluate(sampleStyles,{width,height}).then(extract).catch(()=>null)
         progress("screenshot")
         const state = await page.evaluate(pageState)
         let buffer = await page.screenshot({
@@ -435,6 +438,7 @@ async function render(input, signal, device, _verifyOnly, progress, lightweight)
         if (buffer.length > 10 * 1024 * 1024) throw new CaptureError("Screenshot exceeds 10 MB.", 422)
         await checkContent(buffer, state)
         await checkBackgrounds(buffer, elements)
+        if(verifyOnly)return {elements,targetKeys,finalAddress,truncated:full>height}
         progress("previews")
         const studio=await renderFixes(page,entries,elements,{x:0,y:0,width,height},buffer,viewport.width).catch(error=>{
             failure("fix_studio_unavailable",error)
@@ -444,7 +448,7 @@ async function render(input, signal, device, _verifyOnly, progress, lightweight)
         for(const element of elements)delete element.index
         progress("audit")
         const audit = await auditPage(page,url.href,resources,viewport,mobile)
-        return { buffer, elements, audit, system,...studio, sourceHost: url.hostname, truncated: full > height }
+        return { buffer, elements, targetKeys,finalAddress, audit, system,...studio, sourceHost: url.hostname, truncated: full > height }
     } finally {
         signal.removeEventListener("abort", close)
         await close()

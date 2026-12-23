@@ -13,6 +13,9 @@ const designSchema = new mongoose.Schema(
             trim: true,
         },
         sourceHost: String,
+        pageKey: {type:String,select:false},
+        finalKey: {type:String,select:false},
+        targetKeys: {type:[String],default:undefined,select:false},
         system: mongoose.Schema.Types.Mixed,
         fixStudio: mongoose.Schema.Types.Mixed,
         fixImages: {type:mongoose.Schema.Types.Mixed,select:false},
@@ -44,6 +47,7 @@ designSchema.statics.available = () => {
     return { $or: [{ status: { $ne: "analyzing" } }, { updatedAt: { $lt: new Date(Date.now() - 600000) } }] }
 }
 
+designSchema.index({user:1,pageKey:1,device:1})
 designSchema.index({ status: 1, retryAt: 1 })
 designSchema.index({ status: 1, updatedAt: 1 })
 designSchema.index({ user: 1, createdAt: -1, _id: -1 })

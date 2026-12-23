@@ -6,7 +6,9 @@ const analysisModel = require("../models/analysisModel")
 const { randomUUID } = require("node:crypto")
 
 const { captureWebsite } = require("../services/capture")
-const { CaptureError } = require("../services/publicPage")
+const { pageKey }=require("../services/verification")
+const { autoVerify }=require("./trackingController")
+const { publicURL,CaptureError } = require("../services/publicPage")
 
 async function captureDesign(req, res) {
     const { url, title = "", device = "desktop", captureGroup } = req.body || {}
@@ -18,16 +20,23 @@ async function captureDesign(req, res) {
         return res.status(400).json({ message: "Design name must be 80 characters or less." })
     }
     const run = async progress => {
-        const { buffer, elements, audit, sourceHost, truncated,system,fixStudio,fixImages } = await captureWebsite(url, device, false, progress)
+        const started=new Date()
+        const snapshot=await captureWebsite(url,device,false,progress)
+        const { buffer,elements,targetKeys,finalAddress,audit,sourceHost,truncated,system,fixStudio,fixImages }=snapshot
+        const identity={pageKey:pageKey(req.user.id,publicURL(url).href), finalKey:pageKey(req.user.id,finalAddress)}
+        const verification=await autoVerify(req.user.id,identity,device,snapshot,started).catch(error=>{
+            failure("automatic_verification_failed",error)
+            return {unavailable:true}
+        })
         return storeDesign(req.user.id, buffer, "jpeg", title.trim() || sourceHost.slice(0, 80), {
-            sourceHost,
+            sourceHost,...identity,targetKeys,
             system,fixStudio,fixImages,
             audit,
             device,
             captureGroup,
             truncated,
             captureElements: elements,
-        })
+        },verification)
     }
     if (req.body?.background === true) {
         const job = require("../services/captureJobs").start(req.user.id, run)
@@ -50,7 +59,7 @@ async function createDesign(req, res) {
     }
 }
 
-async function storeDesign(owner, buffer, extension, title, capture = {}) {
+async function storeDesign(owner, buffer, extension, title, capture = {},verification) {
     let upload
     try {
         upload = await imagekit.files.upload({
@@ -70,9 +79,12 @@ async function storeDesign(owner, buffer, extension, title, capture = {}) {
         const result = design.toObject()
         delete result.imagekitFileId
         delete result.fixImages
+        delete result.pageKey
+        delete result.finalKey
+        delete result.targetKeys
         delete result.captureElements
         delete result.captureGroup
-        return { message: "Design created successfully", design: result }
+        return { message: "Design created successfully", design: result, verification }
     } catch (err) {
         if (upload?.fileId) {
             await imagekit.files

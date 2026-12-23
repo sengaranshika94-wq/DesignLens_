@@ -820,3 +820,21 @@ test("code generation recovers from a 503 followed by a timeout",async t=>{
     assert.equal(model.mock.calls.length,3)
     assert.deepEqual(result.styles,{gap:"8px"})
 })
+
+test("tracking and rescan reject signed-out requests and reports owned by another account",async t=>{
+    // Use a second account so URL validation requests in other tests do not consume its capture allowance.
+    const other="d".repeat(24)
+    const token=jwt.sign({id:other},process.env.JWT_SECRET,{jwtid:"tracking",expiresIn:"1h"})
+    t.mock.method(users,"exists",async filter=>filter._id===other)
+    t.mock.method(analyses,"findById",()=>({select:()=>({lean:async()=>({design:id,issues:[{}]})})}))
+    t.mock.method(designs,"findOne",filter=>{
+        assert.equal(filter.user,other)
+        assert.equal(filter._id,id)
+        return {select:()=>({lean:async()=>null})}
+    })
+    for(const [verb,route] of [["PATCH","tracking"],["POST","verify"]]){
+        const path="/analysis/"+id+"/"+route
+        assert.equal((await request(base+path,{method:verb})).status,401)
+        assert.equal((await request(base+path,{method:verb,headers:{cookie:"token="+token,"Content-Type":"application/json"},body:JSON.stringify({index:0,status:"ready",version:0})})).status,404)
+    }
+})

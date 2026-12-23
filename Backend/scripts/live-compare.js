@@ -120,6 +120,19 @@ async function run() {
         console.log(
             "Registration, account name login, protected return path, reload, history, comparison and swap passed",
         )
+        const manual = await context.newPage()
+        await manual.goto(origin + "/results/" + reportIds[0])
+        const tracker = manual.getByRole("region", { name: "Fix tracker" })
+        const status = tracker.getByRole("combobox", { name: "Status for Crowded menu" })
+        await status.selectOption("resolved")
+        await tracker.getByText("Status saved.").waitFor()
+        await manual.reload()
+        assert.equal(await status.inputValue(), "resolved")
+        assert.equal(await tracker.getByRole("button", { name: "Verify now" }).count(), 0)
+        await manual.goto(origin + "/history")
+        await manual.getByText("1 resolved manually", { exact: true }).waitFor()
+        await manual.close()
+        console.log("Manual tracking, reload and history passed")
         const second = await browser.newContext()
         const outsider = await browser.newContext()
         const login = async (ctx, identifier, secret) =>
@@ -153,6 +166,22 @@ async function run() {
         console.log("Two email-free accounts, duplicate rejection, rename, legacy login passed")
         for (const id of reportIds) {
             const url = origin + "/api/analysis/" + id
+            assert.equal(
+                (
+                    await outsider.request.patch(url + "/tracking", {
+                        data: { index: 0, status: "ignored", version: 0 },
+                    })
+                ).status(),
+                404,
+            )
+            assert.equal(
+                (
+                    await outsider.request.post(url + "/verify", {
+                        data: { url: "https://example.com/", version: 0 },
+                    })
+                ).status(),
+                404,
+            )
             const denied = await outsider.request.get(url)
             assert.ok([403, 404].includes(denied.status()))
             assert.equal((await denied.json()).analysis, undefined)

@@ -47,8 +47,8 @@ async function getAnalysis(req, res) {
         res.set("Cache-Control", "no-store")
         const analysis = await analysisModel
             .findById(req.params.id)
-            .select("+shareToken")
-            .populate({ path: "design", select: "+captureGroup" }) //Find this analysis and also fetch the Design document that this analysis belongs to
+            .select("+shareToken +tracking +trackingVersion")
+            .populate({ path: "design", select: "+captureGroup +pageKey" }) //Find this analysis and also fetch the Design document that this analysis belongs to
 
         if (!analysis?.design) {
             return res.status(404).json({
@@ -65,6 +65,8 @@ async function getAnalysis(req, res) {
         }
 
         const result = analysis.toObject()
+        result.canRescan=Boolean(result.design.pageKey)
+        delete result.design.pageKey
         result.simulator=simulator(result)
         const group = result.design.captureGroup
         delete result.design.captureGroup

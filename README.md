@@ -106,6 +106,17 @@ With local servers running, use `npm.cmd --prefix Backend run test:live -- --stu
 ### Account names
 
 Registration only stores the account name and password hash. Existing accounts keep their saved email as an alternate login. Before starting the new backend against a database that used the required email field, run `node scripts/optional-email.js` from Backend once (MongoDB 5.0+). It creates a unique sparse email index before removing the old non-sparse email_1 index. It does not rewrite user records.
+
+### Fix tracking and verification
+
+In a private report, use **Fix tracker** to move a finding between Open, In progress, Ready for verification, Resolved manually and Ignored. Only a successful measurement sets Verified fixed. Status is saved per finding on the original report. History summarizes progress. The score and screenshot remain unchanged. Public links do not include tracking.
+
+New URL captures store private fingerprints of the submitted and final addresses plus measured target identities. The full URL is not saved. Capturing the same address again under the same account and device automatically checks ready and previously verified rules. **Verify now** runs just the capture and measurements, without an image upload or Gemini. Enter the exact original address, including any query and path. Verification uses the same capture rate limit as a regular URL scan. No background monitoring runs between captures.
+
+A passing result requires the original measured target (or adjacent pair) to match uniquely, the rule to pass on that target and no remaining failures of that rule in the sample. The supported checks cover contrast, text size, horizontal gaps and control alignment. Missing evidence, a cropped new capture or ambiguous targets require review. Detected failures return to In progress. Screenshot uploads, older captures without fingerprints and AI-only suggestions support manual review. Verification is limited to sampled visible content.
+
+Run `npm.cmd --prefix Backend run test:live -- --tracking` with both servers running. This uses temporary records and live website captures without Gemini. It tests Hacker News on desktop and mobile, plus a controlled previous font-size finding against Wikipedia's live measurements. It also checks conflict handling, privacy and cleanup.
+
 ### Code generator and improvement simulator
 
 In a private report, choose changes in the interactive preview or select additional findings under **Improvement simulator**. Each positive gain is the estimate for that fix alone. The combined score is rounded after recalculating all six categories, so the displayed gains may not add up. Measured reports assume each selected check passes across the whole page. The original viewport and axe deductions stay in place. Visual reports remove selected severity deductions before applying the category floor. Older reports with incompatible scores require a fresh analysis for projection. No report or live website is changed.

@@ -34,7 +34,10 @@ function pipeline(user, { q, category, skip, limit }, dashboard) {
         retryAt: "$retryAt",
     }
     const fields = { createdAt: 1, overallScore: 1, issueCount: { $size: { $ifNull: ["$issues", []] } } }
-    if (!dashboard) fields["issues.category"] = 1
+    if (!dashboard) {
+        fields["issues.category"] = 1
+        fields.trackingStatuses={$map:{input:{$objectToArray:{$ifNull:["$tracking",{}]}},as:"entry",in:"$$entry.v.status"}}
+    }
     const stages = [
         { $match: owner },
         {

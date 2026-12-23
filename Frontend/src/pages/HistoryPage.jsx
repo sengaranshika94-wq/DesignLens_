@@ -1,3 +1,4 @@
+import {VerificationSummary} from '@/components/FixTracker';
 import { comparisonPath } from '@/lib/compareReports';
 import { designTitle } from '@/lib/designTitle';
 import { useEffect, useMemo, useState } from 'react';
@@ -166,6 +167,12 @@ export default function HistoryPage() {
       issues: Array.isArray(analysis.issues) ? analysis.issues : [],
 
       issueCount: analysis.issueCount || 0,
+      tracked: Object.entries({
+        verified: 'verified', resolved:'resolved manually', ready:'ready', in_progress:'in progress', ignored:'ignored',
+      }).flatMap(([key,label])=>{
+        const count=analysis.trackingStatuses?.filter(status=>status===key).length;
+        return count?[count+' '+label]:[];
+      }).join(' · '),
     }));
   }, [analyses]);
 
@@ -230,6 +237,7 @@ export default function HistoryPage() {
               Audit History
             </div>
 
+            <VerificationSummary/>
             <h1 className="text-2xl font-bold text-foreground sm:text-3xl">History</h1>
 
             <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
@@ -508,6 +516,7 @@ export default function HistoryPage() {
 
                     <p className="mt-1 text-xs text-muted-foreground">
                       {item.analysisId ? 'Design audit' : 'Saved screenshot'}
+                        {item.tracked && <span className="mt-1 block text-primary">{item.tracked}</span>}
                     </p>
 
                     {item.status === 'queued' && (

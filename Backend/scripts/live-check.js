@@ -53,6 +53,7 @@ async function run() {
     await call("/auth/profile", "PATCH", { username: username + "b" })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (process.argv.includes("--tracking")) return checkTracking()
     if (process.argv.includes("--studio")) return checkStudio()
     if (process.argv.includes("--consistency")) return checkConsistency()
     if (process.argv.includes("--compare")) return checkComparison()
@@ -150,6 +151,125 @@ async function run() {
     await call("/auth/logout", "POST")
     await call("/auth/getUser", "GET", undefined, 401)
     console.log("Live workflow passed")
+}
+
+async function checkTracking() {
+    const { chromium } = require("playwright")
+    const browser = await chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const capture = async (url, device = "desktop") => {
+            const data = await call("/designs/capture", "POST", { url, device }, 201)
+            for (const key of ["targetKeys", "pageKey", "finalKey"]) assert.equal(data.design[key], undefined)
+            return data
+        }
+        const fixture = async (design, illustrateFix = false) => {
+            const snapshot = await designs
+                .findOne({ _id: design._id, user: owner })
+                .select("+captureElements +targetKeys")
+            let elements = snapshot.captureElements
+            if (illustrateFix) {
+                // The live page is untouched. Model an earlier small-text finding on a real unique target.
+                const e = elements.find(
+                    (item, i) => snapshot.targetKeys[i] && item.metrics?.font >= 12 && item.label.length >= 5,
+                )
+                assert.ok(e)
+                elements = [{ ...e, metrics: { ...e.metrics, font: 10 } }]
+            }
+            const issues = require("../src/services/cssAudit").checks(elements)
+            assert.ok(issues.length)
+            const scores = require("../src/services/scoring").score(
+                { ...snapshot.toObject(), captureElements: elements },
+                issues,
+            )
+            const report = await analyses.create({ design: snapshot._id, issues, ...scores })
+            await designs.updateOne({ _id: snapshot._id, user: owner }, { $set: { status: "completed" } })
+            return "/analysis/" + report._id
+        }
+        const url = "https://news.ycombinator.com/"
+        const path = await fixture((await capture(url)).design)
+        const original = (await call(path)).analysis
+        assert.ok(original.canRescan)
+        assert.equal(original.design.pageKey, undefined)
+        const update = (index, status, version, expected = 200) =>
+            call(path + "/tracking", "PATCH", { index, status, version }, expected)
+        await update(0, "verified", 0, 400)
+        await update(0, "in_progress", 0)
+        await update(0, "ignored", 0, 409)
+        await update(0, "ready", 1)
+        await update(1, "ignored", 2)
+        await call(path + "/verify", "POST", { url: url + "newest", version: 3 }, 422)
+        const mobile = await capture(url, "mobile")
+        assert.equal(mobile.verification.failed, 0)
+        assert.equal((await call(path)).analysis.trackingVersion, 3)
+        const mobilePath = await fixture(mobile.design)
+        await call(mobilePath + "/tracking", "PATCH", { index: 0, status: "ready", version: 0 })
+        const fresh = await capture(url)
+        assert.equal(fresh.verification.failed, 1)
+        const after = (await call(path)).analysis
+        assert.equal(after.tracking[0].status, "in_progress")
+        assert.equal(after.tracking[1].status, "ignored")
+        assert.equal(after.overallScore, original.overallScore)
+        assert.equal((await call(mobilePath)).analysis.tracking[0].status, "ready")
+        const mobileCheck = await call(mobilePath + "/verify", "POST", { url, version: 1 })
+        assert.equal(mobileCheck.tracking[0].verification.outcome, "failed")
+        const token = (await call(path + "/share", "POST")).shareToken
+        const pub = (await call("/analysis/shared/" + token, "GET", undefined, 200, true)).analysis
+        assert.equal(pub.tracking, undefined)
+        assert.equal(pub.trackingVersion, undefined)
+        assert.equal(pub.design.targetKeys, undefined)
+        await call(path + "/share", "DELETE")
+        console.log(
+            "Hacker News automatic failure, mobile isolation, on-demand verification and privacy passed",
+        )
+        const wiki = "https://www.wikipedia.org/"
+        const wikiPath = await fixture((await capture(wiki)).design, true)
+        const baseline = (await call(wikiPath)).analysis
+        const index = baseline.issues.findIndex((i) => i.rule === "font")
+        assert.ok(index >= 0)
+        const page = await browser.newPage()
+        const errors = []
+        page.on("pageerror", (e) => errors.push(e.message))
+        await page
+            .context()
+            .addCookies([
+                { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
+            ])
+        await page.goto("http://localhost:5173/results/" + baseline._id)
+        const panel = page.getByRole("region", { name: "Fix tracker" })
+        await panel.waitFor({ timeout: 90000 })
+        const choice = panel.locator("select").nth(index)
+        await choice.selectOption("ready")
+        await panel.getByRole("button", { name: "Verify now" }).waitFor()
+        await panel.getByRole("textbox").fill(wiki)
+        const scan = page.waitForResponse((r) => r.url().endsWith("/verify"), { timeout: 110000 })
+        await panel.getByRole("button", { name: "Verify now" }).click()
+        assert.equal((await scan).status(), 200)
+        await panel.getByText(/meets the 12 px minimum/).waitFor({ timeout: 105000 })
+        await page.reload()
+        await panel.getByText(/meets the 12 px minimum/).waitFor()
+        assert.equal(await choice.inputValue(), "verified")
+        for (const width of [390, 1360]) {
+            await page.setViewportSize({ width, height: 900 })
+            await page.waitForTimeout(350)
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        }
+        const history = (await call("/analysis/history")).analyses.find((item) => item._id === baseline._id)
+        assert.ok(history.trackingStatuses.includes("verified"))
+        const unchanged = (await call(wikiPath)).analysis
+        assert.equal(unchanged.overallScore, baseline.overallScore)
+        assert.deepEqual(errors, [])
+        console.log(
+            "Controlled Wikipedia font baseline passed against live measurement",
+            unchanged.tracking[index].verification.message,
+        )
+    } finally {
+        await browser.close()
+        for (const design of await designs.find({ user: owner }))
+            await call("/designs/" + design._id, "DELETE")
+    }
 }
 
 async function checkVisualCode(path) {

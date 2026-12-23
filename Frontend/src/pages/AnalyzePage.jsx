@@ -132,6 +132,7 @@ export default function AnalyzePage() {
       const both = isUrl && device === 'both';
       const batch = both ? pair || { group: crypto.randomUUID() } : null;
       const queue = both ? (batch.desktop ? ['mobile'] : ['desktop', 'mobile']) : [device];
+      const verification=[...(batch?.verification||[])];
       let queued = Boolean(batch?.queued);
       let desktopTask = batch?.desktopTask;
       let designId = savedDesignId;
@@ -143,6 +144,7 @@ export default function AnalyzePage() {
           const uploaded = isUrl
             ? await captureDesign(url.trim(), trimmedTitle, current, batch?.group, setStage)
             : await createDesign(selectedFile, trimmedTitle);
+          if(uploaded.verification)verification.push(uploaded.verification);
           designId = uploaded?.design?._id;
           if (!designId) throw new Error('Missing design ID after upload.');
           setSavedDesignId(designId);
@@ -161,7 +163,7 @@ export default function AnalyzePage() {
             },
             () => true, // History exposes failed or interrupted desktop jobs for retry.
           );
-          setPair({ ...batch, desktop: true, queued: true, desktopTask });
+          setPair({ ...batch, desktop: true, queued: true, desktopTask, verification: [...verification] });
           setSavedDesignId(null);
           designId = null;
           continue;
@@ -171,7 +173,7 @@ export default function AnalyzePage() {
         const id = response?.analysis?._id;
         queued ||= Boolean(response?.queued);
         if (!id && !response?.queued) throw new Error('Analysis completed but no analysis ID was returned.');
-        navigate(queued ? '/history' : '/results/' + id);
+        navigate(queued ? '/history' : '/results/' + id,{state:{verification}});
       }
     } catch (err) {
       if (err.response?.status === 404) setSavedDesignId(null);

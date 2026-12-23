@@ -1,3 +1,4 @@
+import FixTracker, { VerificationSummary } from '@/components/FixTracker';
 import FixWorkbench from '@/components/FixWorkbench';
 import DesignSystem from '@/components/DesignSystem';
 import RedesignPreview from '@/components/RedesignPreview';
@@ -500,7 +501,9 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
             </div>
           </div>
         )}
+        {!shared&&<VerificationSummary/>}
         <MarkerViewer key={analysis._id} design={analysis.design} markers={analysisMarkers} focusMarker={focusMarker} studioRef={!shared?studioRef:null} />
+        {!shared&&<FixTracker key={'tracking-'+analysis._id} analysis={analysis} markers={analysisMarkers} focusMarker={focusMarker}/>}
         {!shared&&<FixWorkbench key={'fix-'+analysis._id} analysis={analysis} studioRef={studioRef}/>}
         {!shared&&analysis.design?.system&&<DesignSystem key={'system-'+analysis._id} system={analysis.design.system}/>}
         {!shared&&analysis.design?.sourceHost&&!analysis.design.system&&<p className="text-sm text-muted-foreground">Capture this URL again to extract its design system and check for interactive fixes.</p>}
