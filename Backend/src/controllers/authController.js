@@ -5,13 +5,13 @@ const jwt = require("jsonwebtoken")
 const { readSession } = require("../middlewares/authMiddleware")
 const crypto = require("crypto")
 
-function validProfile(username, email) {
-    return (
-        typeof username === "string" &&
-        username.trim().length > 0 &&
-        typeof email === "string" &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-    )
+function validAccountName(value) {
+    return typeof value === "string" && Boolean(value.trim())
+}
+
+function nameConflict(username) {
+    // Preserve the legacy email sign-in namespace.
+    return { $or: [{ username }, { email: username.toLowerCase() }] }
 }
 
 function getCookieOptions() {
@@ -27,11 +27,11 @@ function getCookieOptions() {
 
 async function registerController(req, res) {
     try {
-        const { username, email, password } = req.body ?? {}
+        const { username, password } = req.body ?? {}
 
-        if (!validProfile(username, email)) {
+        if (!validAccountName(username)) {
             return res.status(400).json({
-                message: "Enter a username and a valid email address.",
+                message: "Enter an account name.",
             })
         }
 
@@ -50,15 +50,11 @@ async function registerController(req, res) {
         }
 
         const cleanUsername = username.trim()
-        const cleanEmail = email.trim().toLowerCase()
-
-        const isUserExist = await userModel.findOne({
-            $or: [{ email: cleanEmail }, { username: cleanUsername }],
-        })
+        const isUserExist = await userModel.findOne(nameConflict(cleanUsername))
 
         if (isUserExist) {
             return res.status(409).json({
-                message: "Username or email already exists.",
+                message: "Account name already taken.",
             })
         }
 
@@ -66,7 +62,6 @@ async function registerController(req, res) {
 
         const user = await userModel.create({
             username: cleanUsername,
-            email: cleanEmail,
             password: hash,
         })
 
@@ -75,11 +70,10 @@ async function registerController(req, res) {
             user: {
                 id: user._id,
                 username: user.username,
-                email: user.email,
             },
         })
     } catch (error) {
-        if (error.code === 11000) return res.status(409).json({ message: "Username or email already exists." })
+        if (error.code === 11000) return res.status(409).json({ message: "Account name already taken." })
         failure("register_error", error)
 
         return res.status(500).json({
@@ -219,43 +213,22 @@ async function getUserController(req, res) {
 
 async function updateProfileController(req, res) {
     try {
-        const { username, email } = req.body ?? {}
-
-        if (!validProfile(username, email)) {
-            return res.status(400).json({ message: "Enter a username and a valid email address." })
+        const { username } = req.body ?? {}
+        if (!validAccountName(username)) {
+            return res.status(400).json({ message: "Enter an account name." })
         }
         const cleanUsername = username.trim()
-        const cleanEmail = email.trim().toLowerCase()
-
         const existingUser = await userModel.findOne({
-            $or: [{ username: cleanUsername }, { email: cleanEmail }],
+            ...nameConflict(cleanUsername),
             _id: { $ne: req.user.id },
         })
-
-        if (existingUser) {
-            if (existingUser.username === cleanUsername) {
-                return res.status(409).json({
-                    message: "username already exists",
-                })
-            }
-
-            if (existingUser.email === cleanEmail) {
-                return res.status(409).json({
-                    message: "email already exists",
-                })
-            }
-
-            return res.status(409).json({
-                message: "username or email already exists",
-            })
-        }
+        if (existingUser) return res.status(409).json({ message: "Account name already taken." })
 
         const updatedUser = await userModel
             .findByIdAndUpdate(
                 req.user.id,
                 {
                     username: cleanUsername,
-                    email: cleanEmail,
                 },
                 {
                     returnDocument: "after",
@@ -275,7 +248,7 @@ async function updateProfileController(req, res) {
             user: updatedUser,
         })
     } catch (error) {
-        if (error.code === 11000) return res.status(409).json({ message: "Username or email already exists." })
+        if (error.code === 11000) return res.status(409).json({ message: "Account name already taken." })
         failure("update_profile_error", error)
 
         return res.status(500).json({

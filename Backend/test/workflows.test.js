@@ -47,11 +47,27 @@ function upload(bytes, title = "Design") {
 test("rejects invalid registration data and malformed IDs", async () => {
     for (const password of ["Ab1", "abcdefgh", "Ab1" + "x".repeat(70), {}]) {
         assert.equal(
-            (await send("/auth/register", { username: "test", email: "x@example.org", password })).status,
+            (await send("/auth/register", { username: "test", password })).status,
             400,
         )
     }
     assert.equal((await send("/analysis/invalid")).status, 400)
+})
+
+test("registration stores only the account name and hashed password", async (t) => {
+    let saved
+    t.mock.method(users, "findOne", async () => saved)
+    t.mock.method(users, "create", async (data) => {
+        saved = data
+        return { ...data, _id: user }
+    })
+    const credentials = { username: "  tester  ", password: "Testing123" }
+    const result = await send("/auth/register", credentials)
+    assert.equal(result.status, 201)
+    assert.deepEqual((await result.json()).user, { id: user, username: "tester" })
+    assert.deepEqual(Object.keys(saved).sort(), ["password", "username"])
+    assert.ok(await require("bcryptjs").compare(credentials.password, saved.password))
+    assert.equal((await send("/auth/register", credentials)).status, 409)
 })
 
 test("login requests are limited per IP", async () => {

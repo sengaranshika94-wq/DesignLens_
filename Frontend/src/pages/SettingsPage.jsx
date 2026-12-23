@@ -26,7 +26,6 @@ export default function SettingsPage() {
   const { user, setUser } = useAuth();
 
   const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -36,25 +35,21 @@ export default function SettingsPage() {
     if (!user) return;
 
     setUsername(user.username || '');
-    setEmail(user.email || '');
   }, [user]);
 
   const initials =
     username.trim().slice(0, 2).toUpperCase() || 'U';
 
-  const hasChanges =
-    username.trim() !== (user?.username || '') ||
-    email.trim() !== (user?.email || '');
+  const hasChanges = username.trim() !== (user?.username || '');
 
   const handleSaveProfile = async () => {
     const cleanUsername = username.trim();
-    const cleanEmail = email.trim();
 
     setError('');
     setSuccess('');
 
-    if (!cleanUsername || !cleanEmail) {
-      setError('Username and email are required.');
+    if (!cleanUsername) {
+      setError('Enter an account name.');
       return;
     }
 
@@ -63,7 +58,6 @@ export default function SettingsPage() {
 
       const data = await updateProfile({
         username: cleanUsername,
-        email: cleanEmail,
       });
 
       if (!data?.user) {
@@ -75,7 +69,6 @@ export default function SettingsPage() {
 
       // Keep local form state in sync
       setUsername(data.user.username);
-      setEmail(data.user.email);
 
       setSuccess('Profile updated successfully.');
 
@@ -157,9 +150,7 @@ export default function SettingsPage() {
                         {username || 'User'}
                       </p>
 
-                      <p className="mt-0.5 truncate text-sm text-muted-foreground">
-                        {email || 'No email available'}
-                      </p>
+
                     </div>
                   </div>
 
@@ -189,13 +180,13 @@ export default function SettingsPage() {
                   )}
 
                   {/* Inputs */}
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-4">
                     <div>
                       <label
                         htmlFor="settings-username"
                         className="mb-1.5 block text-sm font-medium text-foreground"
                       >
-                        Username
+                        Account name
                       </label>
 
                       <Input
@@ -207,31 +198,11 @@ export default function SettingsPage() {
                           setSuccess('');
                         }}
                         disabled={saving}
-                        placeholder="Your username"
+                        placeholder="Your account name"
                       />
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="settings-email"
-                        className="mb-1.5 block text-sm font-medium text-foreground"
-                      >
-                        Email
-                      </label>
 
-                      <Input
-                        id="settings-email"
-                        type="email"
-                        value={email}
-                        onChange={(event) => {
-                          setEmail(event.target.value);
-                          setError('');
-                          setSuccess('');
-                        }}
-                        disabled={saving}
-                        placeholder="you@example.com"
-                      />
-                    </div>
                   </div>
 
                   {/* Save button */}

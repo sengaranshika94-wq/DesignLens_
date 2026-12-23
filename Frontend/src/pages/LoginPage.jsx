@@ -18,7 +18,7 @@ export default function LoginPage() {
   const { state } = useLocation();
   const { setUser } = useAuth();
 
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(state?.username || '');
   const [password, setPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -96,14 +96,15 @@ export default function LoginPage() {
 
         {/* Login card */}
         <div className="rounded-2xl border border-border bg-card/95 p-6 shadow-xl backdrop-blur sm:p-7">
+          {state?.registered && <p role="status" className="mb-4 text-sm text-success">Account created. Sign in with your password.</p>}
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Email / Username */}
+            {/* Account name */}
             <div>
               <label
                 htmlFor="identifier"
                 className="mb-2 block text-sm font-medium text-foreground"
               >
-                Email or Username
+                Account name
               </label>
 
               <input
@@ -114,7 +115,7 @@ export default function LoginPage() {
                   setIdentifier(e.target.value);
                   setError('');
                 }}
-                placeholder="Enter your email or username"
+                placeholder="Enter your account name"
                 autoComplete="username"
                 required
                 disabled={loading}

@@ -138,9 +138,7 @@ export default function DashboardLayout({ children }) {
                     <div className="border-b border-border px-4 py-3">
                       <p className="truncate text-sm font-semibold text-foreground">{username}</p>
 
-                      <p className="truncate text-xs text-muted-foreground">
-                        {user?.email || 'No email available'}
-                      </p>
+
                     </div>
 
                     {/* Menu */}

@@ -13,7 +13,7 @@ const password = "Qa9!" + randomUUID()
 const username = "qa" + randomUUID().replaceAll("-", "").slice(0, 12)
 const email = username + "@example.invalid"
 const other = username + "other"
-const accounts = [email, other + "@example.invalid"]
+const bcrypt = require("bcryptjs")
 
 async function run() {
     assert.ok(process.argv.includes("--live"))
@@ -31,17 +31,17 @@ async function run() {
         await page.goto(origin + "/register")
         for (const [field, value] of Object.entries({
             username,
-            email,
             password,
-            confirmPassword: password,
         })) {
             await page.locator("#" + field).fill(value)
         }
-        await page.locator('input[type="checkbox"]').check()
+        assert.equal(await page.locator('form input').count(),2)
         await page.locator('button[type="submit"]').click()
         await page.waitForURL("**/login")
-        const owner = await users.findOne({ email })
+        const owner = await users.findOne({ username })
         assert.ok(owner)
+        assert.equal(owner.email,undefined)
+        assert.equal(await page.locator("#identifier").inputValue(),username)
         const reportIds = []
         for (const score of [62, 89]) {
             const design = await designs.create({
@@ -82,7 +82,7 @@ async function run() {
         const comparison = origin + "/compare/" + reportIds.join("/")
         await page.goto(comparison)
         await page.waitForURL("**/login")
-        await page.locator("#identifier").fill(email.toUpperCase())
+        await page.locator("#identifier").fill(username)
         await page.locator("#password").fill(password)
         await page.locator('button[type="submit"]').click()
         await page.waitForURL(comparison)
@@ -118,7 +118,7 @@ async function run() {
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         }
         console.log(
-            "Registration, email login, protected return path, reload, history, comparison and swap passed",
+            "Registration, account name login, protected return path, reload, history, comparison and swap passed",
         )
         const second = await browser.newContext()
         const outsider = await browser.newContext()
@@ -129,12 +129,28 @@ async function run() {
         assert.equal(
             (
                 await outsider.request.post(origin + "/api/auth/register", {
-                    data: { username: other, email: accounts[1], password },
+                    data: { username: other, password },
                 })
             ).status(),
             201,
         )
         assert.equal((await login(outsider, other, password)).status(), 200)
+        const duplicate=await outsider.request.post(origin+"/api/auth/register",{data:{username,password}})
+        assert.equal(duplicate.status(),409)
+        const settings=await outsider.newPage()
+        await settings.goto(origin+"/settings")
+        await settings.locator("#settings-username").fill(other+"new")
+        assert.equal(await settings.locator("#settings-email").count(),0)
+        await settings.getByRole("button",{name:"Save Changes"}).click()
+        await settings.getByText("Profile updated successfully.").waitFor()
+        await settings.close()
+        assert.equal((await login(outsider,other+"new",password)).status(),200)
+        const renamed=await users.findOne({username:other+"new"})
+        assert.equal(renamed.email,undefined)
+        // Give the disposable second account a legacy address to verify compatibility.
+        await users.updateOne({_id:renamed._id},{$set:{email}})
+        assert.equal((await login(outsider,email.toUpperCase(),password)).status(),200)
+        console.log("Two email-free accounts, duplicate rejection, rename, legacy login passed")
         for (const id of reportIds) {
             const url = origin + "/api/analysis/" + id
             const denied = await outsider.request.get(url)
@@ -167,13 +183,14 @@ async function run() {
         console.log("Logout revoked the original session and preserved independent sessions")
     } finally {
         await browser.close()
-        const fixtures = await users.find({ email: { $in: accounts }, username: { $in: [username, other] } })
+        const fixtures = await users.find({username:{$in:[username,other,other+"new"]}}).select("+password")
         for (const account of fixtures) {
+            if(!await bcrypt.compare(password,account.password))continue
             const filter = { user: account._id, title: { $in: ["QA report 62", "QA report 89"] } }
             const ids = await designs.distinct("_id", filter)
             await reports.deleteMany({ design: { $in: ids } })
             await designs.deleteMany(filter)
-            await users.deleteOne({ _id: account._id, email: account.email })
+            await users.deleteOne({ _id: account._id, username: account.username })
         }
         console.log("Disposable records removed", fixtures.length)
     }

@@ -63,10 +63,10 @@ All paths below start with `/api`. Send JSON except for screenshot upload. Priva
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health`, `/ready` | Public process and database probes |
-| POST | `/auth/register` | Register with username, email and password |
-| POST | `/auth/login`, `/auth/logout` | Sign in with username or email and password, or revoke the current session and clear its cookie |
+| POST | `/auth/register` | Register with account name (username) and password |
+| POST | `/auth/login`, `/auth/logout` | Sign in with account name or a previously saved email and password, or revoke the current session and clear its cookie |
 | GET | `/auth/getUser` | Current user |
-| PATCH | `/auth/profile` | Update username and email |
+| PATCH | `/auth/profile` | Update account name |
 | POST | `/designs/capture` | JSON `{"url":"https://example.com","title":"Home"}` with optional title, device (desktop or mobile), and captureGroup (UUID shared by two device requests) |
 | POST | `/designs` | Multipart fields `title` and `screenshot` |
 | GET | `/designs`, `/designs/:id` | List owned designs or fetch one |
@@ -103,6 +103,9 @@ Choose **Preview this fix** on a supported marker or select changes in **Interac
 
 With local servers running, use `npm.cmd --prefix Backend run test:live -- --studio` to test the browser workflow on Hacker News desktop and mobile and Wikipedia desktop. This uses configured services and removes test records on completion.
 
+### Account names
+
+Registration only stores the account name and password hash. Existing accounts keep their saved email as an alternate login. Before starting the new backend against a database that used the required email field, run `node scripts/optional-email.js` from Backend once (MongoDB 5.0+). It creates a unique sparse email index before removing the old non-sparse email_1 index. It does not rewrite user records.
 ### Code generator and improvement simulator
 
 In a private report, choose changes in the interactive preview or select additional findings under **Improvement simulator**. Each positive gain is the estimate for that fix alone. The combined score is rounded after recalculating all six categories, so the displayed gains may not add up. Measured reports assume each selected check passes across the whole page. The original viewport and axe deductions stay in place. Visual reports remove selected severity deductions before applying the category floor. Older reports with incompatible scores require a fresh analysis for projection. No report or live website is changed.

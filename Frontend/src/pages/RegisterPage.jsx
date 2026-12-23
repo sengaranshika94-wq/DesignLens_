@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Mail,
   Lock,
   User,
   ArrowRight,
@@ -31,15 +30,10 @@ export default function RegisterPage() {
 
   const [formData, setFormData] = useState({
     username: '',
-    email: '',
     password: '',
-    confirmPassword: '',
   });
 
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,19 +63,10 @@ export default function RegisterPage() {
     },
   ];
 
-  const passwordsMatch =
-    Boolean(formData.confirmPassword) &&
-    formData.password === formData.confirmPassword;
-
   const isPasswordValid =
     Object.values(passwordRequirements).every(Boolean);
 
-  const isFormValid =
-    Boolean(formData.username.trim()) &&
-    Boolean(formData.email.trim()) &&
-    isPasswordValid &&
-    passwordsMatch &&
-    acknowledged;
+  const isFormValid = Boolean(formData.username.trim()) && isPasswordValid;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -100,9 +85,8 @@ export default function RegisterPage() {
     setError('');
 
     const username = formData.username.trim();
-    const email = formData.email.trim();
 
-    if (!username || !email || !formData.password || !formData.confirmPassword) {
+    if (!username || !formData.password) {
       setError('Please fill in all fields.');
       return;
     }
@@ -112,30 +96,18 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!passwordsMatch) {
-      setError('Passwords do not match.');
-      return;
-    }
-
-    if (!acknowledged) {
-      setError(
-        'Please review and acknowledge the upload and privacy notice.'
-      );
-      return;
-    }
-
     setLoading(true);
 
     try {
       await registerUser({
         username,
-        email,
         password: formData.password,
       });
 
       navigate('/login', {
         state: {
           registered: true,
+          username,
         },
       });
     } catch (err) {
@@ -263,7 +235,7 @@ export default function RegisterPage() {
                       htmlFor="username"
                       className="text-sm font-medium text-foreground"
                     >
-                      Username
+                      Account name
                     </label>
 
                     <div className="relative">
@@ -273,37 +245,10 @@ export default function RegisterPage() {
                         id="username"
                         name="username"
                         type="text"
-                        placeholder="Choose a username"
+                        placeholder="Choose an account name"
                         value={formData.username}
                         onChange={handleChange}
                         autoComplete="username"
-                        disabled={loading}
-                        required
-                        className="h-11 rounded-xl pl-10"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Email */}
-                  <div className="space-y-2">
-                    <label
-                      htmlFor="email"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      Email Address
-                    </label>
-
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-
-                      <Input
-                        id="email"
-                        name="email"
-                        type="email"
-                        placeholder="you@example.com"
-                        value={formData.email}
-                        onChange={handleChange}
-                        autoComplete="email"
                         disabled={loading}
                         required
                         className="h-11 rounded-xl pl-10"
@@ -416,78 +361,6 @@ export default function RegisterPage() {
                     </motion.div>
                   )}
 
-                  {/* Confirm password */}
-                  <div className="space-y-2">
-                    <label
-                      htmlFor="confirmPassword"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      Confirm Password
-                    </label>
-
-                    <div className="relative">
-                      <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-
-                      <Input
-                        id="confirmPassword"
-                        name="confirmPassword"
-                        type={
-                          showConfirmPassword
-                            ? 'text'
-                            : 'password'
-                        }
-                        placeholder="Re-enter your password"
-                        value={formData.confirmPassword}
-                        onChange={handleChange}
-                        autoComplete="new-password"
-                        disabled={loading}
-                        required
-                        className={`h-11 rounded-xl pl-10 pr-10 ${
-                          formData.confirmPassword &&
-                          !passwordsMatch
-                            ? 'border-destructive focus:border-destructive'
-                            : ''
-                        }`}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowConfirmPassword(
-                            (previous) => !previous
-                          )
-                        }
-                        disabled={loading}
-                        aria-label={
-                          showConfirmPassword
-                            ? 'Hide confirm password'
-                            : 'Show confirm password'
-                        }
-                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-                      >
-                        {showConfirmPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-
-                    {formData.confirmPassword &&
-                      !passwordsMatch && (
-                        <p className="text-xs text-destructive">
-                          Passwords do not match.
-                        </p>
-                      )}
-
-                    {passwordsMatch && (
-                      <p className="flex items-center gap-1 text-xs text-success">
-                        <Check className="h-3 w-3" />
-                        Passwords match
-                      </p>
-                    )}
-                  </div>
-
                   <details className="rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
                     <summary className="cursor-pointer font-medium text-primary">Upload and privacy notice</summary>
                     <p className="mt-2">
@@ -501,18 +374,7 @@ export default function RegisterPage() {
                       from History.
                     </p>
                   </details>
-                  <label className="flex cursor-pointer items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={acknowledged}
-                      onChange={e => setAcknowledged(e.target.checked)}
-                      disabled={loading}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                    />
-                    <span className="text-xs leading-5 text-muted-foreground">
-                      I understand the upload and privacy notice.
-                    </span>
-                  </label>
+
 
                   {/* Submit */}
                   <Button
@@ -539,7 +401,7 @@ export default function RegisterPage() {
                 {/* Trust note */}
                 <div className="mt-5 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                   <ShieldCheck className="h-3.5 w-3.5 text-success" />
-                  Your account information is securely handled.
+                  Keep your account name and password safe.
                 </div>
 
                 {/* Sign in */}

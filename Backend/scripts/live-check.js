@@ -11,7 +11,6 @@ const connect = require("../src/config/database")
 const base = "http://localhost:5173/api"
 let cookie, owner, designId
 const username = "qa" + randomUUID().replaceAll("-", "").slice(0, 12)
-const email = username + "@example.invalid"
 const password = "Qa9" + randomUUID()
 
 async function call(path, method = "GET", body, status = 200, anon = false) {
@@ -47,11 +46,11 @@ async function run() {
     await call("/ready")
     await connect()
     await call("/auth/getUser", "GET", undefined, 401)
-    owner = (await call("/auth/register", "POST", { username, email, password }, 201)).user.id
-    await call("/auth/register", "POST", { username, email, password }, 409)
+    owner = (await call("/auth/register", "POST", { username, password }, 201)).user.id
+    await call("/auth/register", "POST", { username, password }, 409)
     await call("/auth/login", "POST", { identifier: username, password })
     assert.equal((await call("/auth/getUser")).user._id, owner)
-    await call("/auth/profile", "PATCH", { username: username + "b", email })
+    await call("/auth/profile", "PATCH", { username: username + "b" })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
     if (process.argv.includes("--studio")) return checkStudio()
@@ -695,7 +694,7 @@ async function cleanup() {
         await call("/designs/" + designId, "DELETE")
     }
     assert.equal(await designs.countDocuments({ user: owner }), 0)
-    assert.equal((await users.deleteOne({ _id: owner, email })).deletedCount, 1)
+    assert.equal((await users.deleteOne({ _id: owner, username: { $in: [username, username+"b"] } })).deletedCount, 1)
     console.log("Test account removed")
 }
 
