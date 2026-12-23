@@ -26,7 +26,7 @@ export async function deleteDesign(id) {
 export async function captureDesign(url, title, device = 'desktop', captureGroup, onProgress) {
   const response = await api.post('/designs/capture', {
     url, title, device, captureGroup, background: Boolean(onProgress),
-  });
+  }, { timeout: onProgress ? 60000 : 150000 });
   const { job } = response.data;
   if (!job) return response.data;
   const deadline = Date.now() + 160000;

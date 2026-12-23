@@ -166,8 +166,8 @@ export default function AnalyzePage() {
           designId = null;
           continue;
         }
-        if (desktopTask) queued = await desktopTask;
         const response = await analyzeDesign(designId);
+        if (desktopTask) queued = await desktopTask;
         const id = response?.analysis?._id;
         queued ||= Boolean(response?.queued);
         if (!id && !response?.queued) throw new Error('Analysis completed but no analysis ID was returned.');
