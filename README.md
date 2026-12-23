@@ -95,6 +95,16 @@ With both servers running, run `node Backend/scripts/live-compare.js --live` fro
 
 Private requests verify the signed token, expiry, account and session ID. Logout stores the session ID and expiration on the account and prunes expired entries. Other sessions on the same account stay active. Older tokens without a session ID require a new login.
 
+### Repeatable scoring
+
+New reports use the rounded average of six category scores. Each category starts at 100. For URL captures with text metrics, each CSS rule applies once regardless of how many elements repeat. Contrast deducts 25 or 40 accessibility points and 12 or 20 visual design points. Small text deducts 35 typography and 15 UX points. Tight controls deduct 25 UX and 15 layout points. Misalignment deducts 25 consistency and 15 layout points. Available audits deduct 35 layout points for overflow over one pixel, 25 UX points for a missing mobile viewport, and 7 accessibility points per distinct serious or critical non-contrast axe violation up to 35. Performance timing and Gemini suggestions do not affect these scores. A 100 means no deductions on available checks. This is a limited design rubric, not a certification.
+
+For screenshots without text metrics, each visual issue deducts 30, 18 or 9 points for high, medium or low severity in its category, floored at zero. Earlier reports retain their original scores.
+
+Feedback is reused from retained reports for identical image bytes, measured targets, account, device, domain, cropping and feedback version. Each run creates its own report and recalculates scores. Different captures can produce different AI suggestions and examples. Comparisons between measured reports show measured changes by default.
+
+Run `npm.cmd --prefix Backend run test:live -- --consistency` for three fresh captures each of Hacker News and Wikipedia plus an identical-input recheck per capture. Add `--mobile` for mobile. This uses the same services and temporary records as the comparison check below.
+
 ### Real website comparisons
 
 With both servers running, use `npm.cmd --prefix Backend run test:live -- --compare` to capture Hacker News and Wikipedia on desktop and mobile, then compare across devices and sites in Chrome. Append `--repeat` to instead check two consecutive Hacker News desktop captures. These checks use the configured database, Gemini and ImageKit. They verify both report orders, screenshot identity and dimensions, score changes, finding totals and mobile layout. Temporary reports and the test account are removed during cleanup.

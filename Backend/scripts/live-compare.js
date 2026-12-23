@@ -62,6 +62,7 @@ async function run() {
             }
             const report = await reports.create({
                 design: design._id,
+                scoreMethod: "measured-v1",
                 overallScore: score,
                 categoryScores: {
                     visualDesign: score,
@@ -74,7 +75,7 @@ async function run() {
                 issues:
                     score === 62
                         ? [issue, { ...issue, title: "Small type" }]
-                        : [issue, { ...issue, title: "Low contrast", source: "verified" }],
+                        : [issue, { ...issue, title: "Low contrast", source: "verified", rule: "contrast" }],
             })
             reportIds.push(String(report._id))
         }
@@ -107,6 +108,10 @@ async function run() {
         await page.getByRole("button", { name: "Compare reports" }).click()
         await page.waitForURL(comparison)
         await page.getByRole("heading", { name: /Still detected/ }).waitFor()
+        await page.getByRole("heading", { name: "Measured changes" }).waitFor()
+        assert.deepEqual(await page.locator("h3 span").allTextContents(), ["0", "0", "1"])
+        await page.getByRole("checkbox", { name: "Include AI suggestions" }).check()
+        assert.deepEqual(await page.locator("h3 span").allTextContents(), ["1", "1", "1"])
         for (const width of [390, 1360]) {
             await page.setViewportSize({ width, height: 900 })
             await page.waitForTimeout(350)

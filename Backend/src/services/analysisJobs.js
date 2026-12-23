@@ -3,12 +3,54 @@ const { Types } = require("mongoose")
 const designs = require("../models/designModel")
 const reports = require("../models/analysisModel")
 const { analyzeDesign } = require("./ai.service")
+const { score, feedbackKey } = require("./scoring")
 const { failure } = require("../config/log")
 
 const delays = [60, 300, 900]
 const clear = { analysisJob: 1, runId: 1, retryAt: 1, retryCount: 1 }
 const projection = "+captureElements +runId +retryCount"
 let unavailableUntil = 0
+const pending = new Map()
+
+// Serialize identical inputs until the first report is durable, including concurrent uploads.
+async function saveReport(design, image, mimeType, background) {
+    const key = design.user && feedbackKey(design, image)
+    while (key && pending.has(key)) await pending.get(key)
+    let release
+    if (key)
+        pending.set(
+            key,
+            new Promise((resolve) => {
+                release = resolve
+            }),
+        )
+    try {
+        const previous = key && (await reports.findOne({ feedbackKey: key }, "issues summary strengths"))
+        if (!previous && unavailableUntil > Date.now()) return null
+        const data =
+            previous ||
+            (await analyzeDesign(image, mimeType, design.captureElements, design.device, background))
+        if (!previous) unavailableUntil = 0
+        const analysis = await reports.create({
+            _id: design.runId,
+            design: design._id,
+            feedbackKey: key,
+            reusedFeedback: Boolean(previous),
+            ...score(design, data.issues),
+            summary: data.summary,
+            strengths: data.strengths,
+            issues: data.issues,
+        })
+        const result = analysis.toObject ? analysis.toObject() : analysis
+        delete result.feedbackKey
+        return result
+    } finally {
+        if (key) {
+            pending.delete(key)
+            release()
+        }
+    }
+}
 
 async function claim(owner) {
     const job = { ...owner, status: "analyzing", analysisJob: randomUUID() }
@@ -45,29 +87,16 @@ async function execute(design, job, background) {
             const existing = await reports.findOne({ _id: design.runId, design: design._id })
             if (existing) return await complete(job, existing)
         }
-        if (unavailableUntil > Date.now()) {
-            return await queue(job, count, new Date(unavailableUntil))
-        }
         const response = await fetch(design.screenshotUrl, { signal: AbortSignal.timeout(30000) })
         if (!response.ok) throw new Error("Failed to download screenshot")
-        const data = await analyzeDesign(
+        const result = await saveReport(
+            design,
             Buffer.from(await response.arrayBuffer()),
             response.headers.get("content-type"),
-            design.captureElements,
-            design.device,
             background,
         )
-        unavailableUntil = 0
-        const analysis = await reports.create({
-            _id: design.runId,
-            design: design._id,
-            overallScore: data.overallScore,
-            summary: data.summary,
-            categoryScores: data.categoryScores,
-            strengths: data.strengths,
-            issues: data.issues,
-        })
-        return await complete(job, analysis)
+        if (!result) return await queue(job, count, new Date(unavailableUntil))
+        return await complete(job, result)
     } catch (error) {
         if (error.code === "AI_TEMPORARILY_UNAVAILABLE") {
             const retrySeconds = Math.max(60, error.retryAfter || 0)

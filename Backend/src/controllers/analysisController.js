@@ -160,7 +160,7 @@ async function readShared(req, res) {
     }
     const analysis = await analysisModel
         .findOne({ shareToken: token })
-        .select("design createdAt overallScore categoryScores summary strengths issues -_id")
+        .select("design createdAt overallScore scoreMethod categoryScores summary strengths issues -_id")
         .populate({
             path: "design",
             match: { status: { $ne: "deleting" } },

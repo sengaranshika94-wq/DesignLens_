@@ -28,6 +28,9 @@ const issue = {
 
 const analysisSchema = new mongoose.Schema(
     {
+        feedbackKey: {type:String,select:false,index:true,sparse:true},
+        scoreMethod: String,
+        reusedFeedback: Boolean,
         preview: { type: mongoose.Schema.Types.Mixed, select: false },
         previewStarted: {type: Date, select:false},
         previewStyle: String,

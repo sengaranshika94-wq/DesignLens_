@@ -15,6 +15,8 @@ const normalize = (value) =>
     .trim();
 
 function key(issue) {
+  // The CSS audit keeps one representative target per rule, which can move in a feed.
+  if (issue.rule && ['verified', 'review'].includes(issue.source)) return 'check|' + issue.rule;
   const rule = issue.rule || normalize(issue.title);
   return [
     normalize(issue.category),

@@ -143,3 +143,10 @@ test('comparison distinguishes stable measured counts from varying AI suggestion
   ]);
   assert.deepEqual(findingRows([{}], measured), []);
 });
+
+test('a measured rule persists when its representative text changes', async () => {
+  const {compareIssues} = await import('../src/lib/compareReports.js');
+  const first={rule:'font',source:'review',element:{tag:'a',label:'1 minute ago'}};
+  const next={...first,element:{tag:'a',label:'2 minutes ago'}};
+  assert.deepEqual(compareIssues([first],[next]).remaining,[{before:first,after:next}]);
+});

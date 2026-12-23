@@ -3,7 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRightLeft } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { getAnalysis } from '@/services/analysisService';
-import { categories, compareIssues, comparisonNote, differentContexts, findingRows } from '@/lib/compareReports';
+import {
+  categories,
+  compareIssues,
+  comparisonNote,
+  differentContexts,
+  findingRows,
+} from '@/lib/compareReports';
 import { designTitle } from '@/lib/designTitle';
 
 function Change({ before, after, lower = false }) {
@@ -80,6 +86,9 @@ function Findings({ title, items }) {
               {issue.source && (issue.source === 'ai' ? ' · AI suggestion' : ' · Measured')}
             </p>
             <h4 className="font-medium">{issue.title}</h4>
+            {old?.element?.label && old.element.label !== issue.element?.label && (
+              <p className="text-xs text-muted-foreground">Earlier example · {old.element.label}</p>
+            )}
             {issue.element?.label && <p className="text-xs text-muted-foreground">{issue.element.label}</p>}
             {old?.measurement && old.measurement !== issue.measurement && (
               <p className="text-xs text-muted-foreground">Before · {old.measurement}</p>
@@ -96,13 +105,16 @@ function Findings({ title, items }) {
 export function ReportComparison({ before, after }) {
   const a = before.issues || [];
   const b = after.issues || [];
-  const changes = compareIssues(a, b);
+  const measured = before.scoreMethod === 'measured-v1' && after.scoreMethod === 'measured-v1';
+  const [includeAI, setIncludeAI] = useState(false);
+  const filter = (items) => (measured && !includeAI ? items.filter((item) => item.source !== 'ai') : items);
+  const changes = compareIssues(filter(a), filter(b));
   const mixed = differentContexts(before.design, after.design);
   const labA = before.design.audit?.lab?.scores;
   const labB = after.design.audit?.lab?.scores;
   const rows = [
-    ['AI design score', before.overallScore, after.overallScore],
-    ['Issues', a.length, b.length, true],
+    ['Design score', before.overallScore, after.overallScore],
+    ...(measured ? [] : [['Issues', a.length, b.length, true]]),
     ...findingRows(a, b),
     ...Object.entries(categories).map(([key, label]) => [
       label,
@@ -126,8 +138,14 @@ export function ReportComparison({ before, after }) {
         </Link>
       </div>
       <p className="rounded-lg bg-secondary p-3 text-sm">
-        {comparisonNote(before.design, after.design)} AI scores and suggestions can vary between runs. Check
-        the measurements and screenshots before drawing conclusions.
+        {comparisonNote(before.design, after.design)}{' '}
+        {before.scoreMethod !== after.scoreMethod
+          ? 'These reports use different scoring methods. Score changes may reflect the method alone.'
+          : before.scoreMethod === 'measured-v1'
+            ? 'Both scores use fixed checks. AI suggestions can vary on changed captures without affecting the scores.'
+            : 'Check the visual findings against both screenshots.'}
+        {(before.reusedFeedback || after.reusedFeedback) &&
+          ' Visual feedback was reused for an identical capture.'}
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <Snapshot report={before} label="Before" />
@@ -151,7 +169,11 @@ export function ReportComparison({ before, after }) {
                 <td className="p-3">{x ?? '—'}</td>
                 <td className="p-3">{y ?? '—'}</td>
                 <td className="p-3">
-                  <Change before={x} after={y} lower={lower} />
+                  {measured && label === 'AI suggestions' ? (
+                    y - x
+                  ) : (
+                    <Change before={x} after={y} lower={lower} />
+                  )}
                 </td>
               </tr>
             ))}
@@ -159,9 +181,20 @@ export function ReportComparison({ before, after }) {
         </table>
       </div>
       <div>
-        <h2 className="font-semibold">What changed</h2>
+        <h2 className="font-semibold">{measured && !includeAI ? 'Measured changes' : 'What changed'}</h2>
+        {measured && [...a, ...b].some((item) => item.source === 'ai') && (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={includeAI}
+              onChange={(event) => setIncludeAI(event.target.checked)}
+            />
+            Include AI suggestions
+          </label>
+        )}
         <p className="mt-1 text-sm text-muted-foreground">
-          Matches use the check or title, category and target label.{' '}
+          Measured findings match by rule. The example element can change. Visual suggestions match by title,
+          category and target label.{' '}
           {mixed
             ? 'Differences between sites or devices do not establish that a problem was fixed.'
             : 'An issue missing from the second report may be resolved, renamed or outside the capture.'}{' '}

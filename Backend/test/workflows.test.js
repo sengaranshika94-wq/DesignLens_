@@ -102,6 +102,33 @@ test("only the owner can claim a job and busy designs reject analysis and deleti
     }
 })
 
+test("simultaneous identical uploads share visual feedback but get distinct private reports", async t => {
+    const jobs = require("../src/services/analysisJobs")
+    const saved = new Map()
+    t.mock.method(designs,"findOneAndUpdate",async (filter, update)=>({
+        user, _id:filter._id, screenshotUrl:"mock",runId:update.$set.runId
+    }))
+    t.mock.method(designs,"updateOne", async ()=>({matchedCount:1}))
+    t.mock.method(global,"fetch",async ()=>new Response(png,{headers:{"content-type":"image/png"}}))
+    t.mock.method(analyses,"findOne",async ({feedbackKey})=>saved.get(feedbackKey))
+    t.mock.method(analyses,"create",async data=>{
+        saved.set(data.feedbackKey,{...data})
+        return data
+    })
+    const model=t.mock.method(ai.models,"generateContent",async ()=>({
+        text:JSON.stringify({overallScore:5,issues:[],strengths:[],summary:"Clean"})
+    }))
+    const results = await Promise.all([id,"c".repeat(24)].map(_id=>jobs.claim({_id,user})))
+    assert.equal(model.mock.calls.length,1)
+    const [a,b]=results.map(result=>result.analysis)
+    assert.notEqual(String(a._id),String(b._id))
+    assert.equal(a.overallScore,100)
+    assert.equal(a.overallScore,b.overallScore)
+    assert.notEqual(a.reusedFeedback,b.reusedFeedback)
+    assert.equal(a.feedbackKey,undefined)
+    assert.equal(b.feedbackKey,undefined)
+})
+
 test("failed analysis can retry the same design with a fresh job ID", async (t) => {
     const claim = t.mock.method(designs, "findOneAndUpdate", async () => ({ _id: id, screenshotUrl: "mock" }))
     const updates = t.mock.method(designs, "updateOne", async () => ({ matchedCount: 1 }))

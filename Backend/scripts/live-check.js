@@ -54,6 +54,7 @@ async function run() {
     await call("/auth/profile", "PATCH", { username: username + "b", email })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (process.argv.includes("--consistency")) return checkConsistency()
     if (process.argv.includes("--compare")) return checkComparison()
     if (process.argv.includes("--devices")) {
         return checkDevices()
@@ -149,6 +150,79 @@ async function run() {
     console.log("Live workflow passed")
 }
 
+async function checkConsistency() {
+    let count = 0
+    const differences = []
+    try {
+        const device = process.argv.includes("--mobile") ? "mobile" : "desktop"
+        for (const host of ["news.ycombinator.com", "www.wikipedia.org"]) {
+            let first
+            for (let n = 1; n <= 3; n++) {
+                console.log(host, device, n)
+                const { design } = await call(
+                    "/designs/capture",
+                    "POST",
+                    { url: "https://" + host, device },
+                    201,
+                )
+                const result = await call("/analysis/" + design._id, "POST", undefined, [201, 202])
+                count++
+                const id = result.queued
+                    ? (await awaitReports(count)).find((item) => item.design._id === design._id)._id
+                    : result.analysis._id
+                const { analysis } = await call("/analysis/" + id)
+                assert.equal(analysis.feedbackKey, undefined)
+                const signature = ({ overallScore, categoryScores, issues }) => ({
+                    overallScore,
+                    categoryScores,
+                    issues,
+                })
+                const rules = analysis.issues
+                    .filter((i) => i.rule)
+                    .map((i) => [i.rule, i.severity, i.measurement])
+                const scores = Object.values(analysis.categoryScores)
+                console.log(
+                    "Score",
+                    analysis.overallScore,
+                    scores,
+                    "reused",
+                    analysis.reusedFeedback,
+                    "rules",
+                    rules,
+                    "suggestions",
+                    analysis.issues.filter((i) => !i.rule).map((i) => i.title),
+                )
+                if (!first) first = analysis
+                else {
+                    console.log(
+                        "Exact findings match",
+                        JSON.stringify(first.issues) === JSON.stringify(analysis.issues),
+                    )
+                    if (
+                        JSON.stringify(first.categoryScores) !== JSON.stringify(analysis.categoryScores) ||
+                        JSON.stringify(
+                            first.issues
+                                .filter((i) => i.rule)
+                                .map((i) => [i.rule, i.severity, i.measurement]),
+                        ) !== JSON.stringify(rules)
+                    )
+                        differences.push(host + " run " + n)
+                }
+                const repeated = await call("/analysis/" + design._id, "POST", undefined, 201)
+                count++
+                assert.equal(repeated.analysis.feedbackKey, undefined)
+                assert.equal(repeated.analysis.reusedFeedback, true)
+                assert.deepEqual(signature(repeated.analysis), signature(analysis))
+                console.log("Identical input passed")
+            }
+        }
+        assert.deepEqual(differences, [])
+    } finally {
+        for (const design of await designs.find({ user: owner }))
+            await call("/designs/" + design._id, "DELETE")
+    }
+}
+
 async function checkComparison() {
     const { chromium } = require("playwright")
     const reports = []
@@ -202,6 +276,8 @@ async function checkComparison() {
                 await page
                     .getByRole("heading", { name: mixed ? /Similar findings/ : /Still detected/ })
                     .waitFor()
+                const includeAI = page.getByRole("checkbox", { name: "Include AI suggestions" })
+                if (await includeAI.isVisible()) await includeAI.check()
                 const counts = await page.locator("h3 span").allTextContents()
                 const [removed, common, added] = counts.map(Number)
                 assert.equal(removed + common, a.issues.length)

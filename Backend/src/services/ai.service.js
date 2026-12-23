@@ -8,41 +8,15 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
 
     const request = {
         config: {
-            temperature: 0.1,
+            temperature: 0,
             responseMimeType: "application/json",
 
             responseSchema: {
                 type: "object",
 
                 properties: {
-                    overallScore: {
-                        type: "number",
-                    },
-
                     summary: {
                         type: "string",
-                    },
-
-                    categoryScores: {
-                        type: "object",
-
-                        properties: {
-                            visualDesign: { type: "number" },
-                            ux: { type: "number" },
-                            accessibility: { type: "number" },
-                            typography: { type: "number" },
-                            layout: { type: "number" },
-                            consistency: { type: "number" },
-                        },
-
-                        required: [
-                            "visualDesign",
-                            "ux",
-                            "accessibility",
-                            "typography",
-                            "layout",
-                            "consistency",
-                        ],
                     },
 
                     strengths: {
@@ -138,7 +112,7 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
                     },
                 },
 
-                required: ["overallScore", "summary", "categoryScores", "strengths", "issues"],
+                required: ["summary", "strengths", "issues"],
             },
         },
 
@@ -170,9 +144,7 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
             - layout
             - consistency
 
-            Give each category a score from 0 to 100.
-
-            Calculate overallScore as a reasonable weighted assessment of the six category scores.
+            Do not assign scores. Use only the six category names above for issues.
 
             Provide:
             1. A concise summary.
@@ -183,7 +155,7 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
 
             Only report issues that are clearly visible in the screenshot. Do not infer font stacks, source code, missing accessible names, or exact contrast ratios. Check adjacent text for a visible label before reporting a missing label.
 
-            Prefer 4 to 8 high-value issues rather than many minor issues.
+            Report only well-supported issues, in order of severity and then top to bottom. Do not fill a quota.
 
             Every issue must be UNIQUE.
 

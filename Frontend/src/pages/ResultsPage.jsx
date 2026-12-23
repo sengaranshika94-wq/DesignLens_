@@ -53,6 +53,12 @@ const iconMap = {
 ========================================================= */
 
 const realSectionConfig = {
+  measured: {
+    title: 'Measured findings',
+    icon: AlertTriangle,
+    color: 'text-primary',
+    bg: 'bg-primary/10',
+  },
   needsAttention: {
     title: 'Needs Attention',
     icon: AlertTriangle,
@@ -340,9 +346,12 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
   ======================================================= */
 
   const insights = useMemo(() => {
-    const issues = Array.isArray(analysis.issues) ? analysis.issues : [];
+    const all = Array.isArray(analysis.issues) ? analysis.issues : [];
+    const measured = all.filter(item=>item.rule);
+    const issues = all.filter(item=>!item.rule);
 
     return {
+      measured,
       needsAttention: issues.filter((issue) => issue?.severity?.toLowerCase() === 'high'),
 
       improvements: issues.filter((issue) => issue?.severity?.toLowerCase() === 'medium'),
@@ -551,7 +560,9 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
                 <Badge variant={score >= 70 ? 'success' : 'warning'}>{scoreLabel}</Badge>
 
                 <span className="text-xs text-muted-foreground">
-                  {totalIssues} {totalIssues === 1 ? 'issue found' : 'issues found'}
+                  {analysis.scoreMethod === 'measured-v1'
+                      ? insights.measured.length + ' measured · ' + (totalIssues - insights.measured.length) + ' AI suggestions'
+                      : totalIssues + (totalIssues === 1 ? ' issue found' : ' issues found')}
                 </span>
               </div>
             </div>
@@ -562,7 +573,11 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
             <div className="mb-3">
               <h2 className="text-sm font-semibold text-foreground">Category Scores</h2>
 
-              <p className="mt-1 text-xs text-muted-foreground">A breakdown of your design performance.</p>
+              <p className="mt-1 text-xs text-muted-foreground">{analysis.scoreMethod === 'measured-v1'
+                ? 'The score averages six categories. Fixed deductions cover contrast, small text, control spacing and alignment, plus available viewport and accessibility checks. A 100 means no deductions on the checks run.'
+                : analysis.scoreMethod === 'visual-v1'
+                  ? 'Each category starts at 100. High, medium and low severity visual findings deduct 30, 18 and 9 points respectively. The score averages the six categories.'
+                  : 'This older report uses scores assigned by Gemini.'}</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -638,11 +653,10 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
 
         <section>
           <div className="mb-4">
-            <h2 className="text-lg font-semibold text-foreground">AI Findings</h2>
+            <h2 className="text-lg font-semibold text-foreground">Findings</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">{analysis.issues?.some(item => item.measurement)
-              ? 'CSS measurements supplement the AI scores. Review suggested changes before applying them.'
-              : 'Visual recommendations for this capture.'}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{analysis.scoreMethod === 'measured-v1' ? 'AI suggestions are separate from the measured score.' : 'Review visual suggestions before applying changes.'}
+              {analysis.reusedFeedback && ' Visual feedback was reused for an identical capture.'}</p>
           </div>
 
           {totalIssues === 0 ? (
