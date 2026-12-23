@@ -118,6 +118,24 @@ test("only the owner can claim a job and busy designs reject analysis and deleti
     }
 })
 
+test("slow analysis continues once while History receives a processing response", async t => {
+    const jobs = require("../src/services/analysisJobs")
+    let finish
+    const work = new Promise(resolve => { finish = resolve })
+    const claim = t.mock.method(jobs, "claim", () => jobs.respondWhileRunning(work, 5))
+    const response = await send("/analysis/" + id)
+    assert.equal(response.status, 202)
+    assert.equal(response.headers.get("retry-after"), "15")
+    const state = await response.json()
+    assert.equal(state.processing, true)
+    assert.equal(state.queued, true)
+    finish("done")
+    assert.equal(await work, "done")
+    assert.equal(claim.mock.callCount(), 1)
+    assert.equal(await jobs.respondWhileRunning(Promise.resolve("fast")), "fast")
+    await assert.rejects(jobs.respondWhileRunning(Promise.reject(new Error("failed"))), /failed/)
+})
+
 test("simultaneous identical uploads share visual feedback but get distinct private reports", async t => {
     const jobs = require("../src/services/analysisJobs")
     const saved = new Map()

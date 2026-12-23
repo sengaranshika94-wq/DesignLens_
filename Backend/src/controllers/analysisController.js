@@ -16,6 +16,10 @@ async function analyzeDesignController(req, res) {
                 .status(409)
                 .json({ message: "Analysis is queued, running, or being deleted. Check History." })
         }
+        if (result.processing) {
+            res.set("Retry-After", "15")
+            return res.status(202).json({ ...result, message: "Analysis is still running. Follow progress in History." })
+        }
         if (result.queued) {
             res.set("Retry-After", String(Math.max(1, Math.ceil((result.retryAt - Date.now()) / 1000))))
             return res

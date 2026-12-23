@@ -71,7 +71,26 @@ async function claim(owner) {
         },
         { returnDocument: "after", projection },
     )
-    return design && execute(design, job, false)
+    return design && respondWhileRunning(execute(design, job, false))
+}
+
+// The claim is durable at this point. Let History poll the original job
+// before the hosted proxy can close a long-running analysis request.
+async function respondWhileRunning(work, waitMs = 30000) {
+    let timer
+    try {
+        return await Promise.race([
+            work,
+            new Promise(resolve => {
+                timer = setTimeout(() => {
+                    work.catch(error => failure("continued_analysis_failed", error))
+                    resolve({ queued: true, processing: true })
+                }, waitMs)
+            }),
+        ])
+    } finally {
+        clearTimeout(timer)
+    }
 }
 
 async function complete(job, analysis) {
@@ -174,4 +193,4 @@ function startWorker() {
     }
 }
 
-module.exports = { claim, runDue, cancel, startWorker }
+module.exports = { respondWhileRunning, claim, runDue, cancel, startWorker }

@@ -99,3 +99,17 @@ test("merge removes repeated small type but preserves unrelated border contrast"
     const border = { ...ai, title: "Low border contrast", position: { x: 50, y: 50 } }
     assert.equal(combine([border], [sample]).length, 2)
 })
+
+test("gradient pixels can contradict a speculative warning without producing a verified score", async () => {
+    const ai = { title: "Low contrast subtitle text", element: { tag: "p" }, position: { x: 50, y: 50 } }
+    for (const [color, suppress] of [["#0b121c", true], ["#919191", false]]) {
+        const e = { ...sample, metrics: { color: [191, 203, 228], font: 15 } }
+        const buffer = await sharp({ create: { width: 96, height: 20, channels: 3, background: color } })
+            .composite([{ input: Buffer.from('<svg width="96" height="20"><rect y="8" width="96" height="3" fill="#bfcbe4"/></svg>') }])
+            .png().toBuffer()
+        await checkBackgrounds(buffer, [e])
+        assert.equal(combine([ai], [e]).length, suppress ? 0 : 1)
+        assert.equal(checks([e]).length, 0)
+        assert.equal(combine([{ ...ai, title: "Low icon contrast" }], [e]).length, 1)
+    }
+})

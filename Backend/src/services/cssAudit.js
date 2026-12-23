@@ -23,13 +23,24 @@ function cleanMetrics(input) {
 // Reject covered text or a background that disagrees with the screenshot.
 // JPEG samples are only corroboration. Ratios use the original sRGB values.
 async function checkBackgrounds(buffer, elements) {
-    if (!elements.some((e) => e.metrics?.background)) return
+    if (!elements.some((e) => e.metrics?.font && e.metrics.color)) return
     const {
         data,
         info: { width, height },
     } = await sharp(buffer).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true })
     for (const { x, y, w, h, metrics: m } of elements) {
-        if (!m?.color || !m.background || !m.font) continue
+        if (!m?.color || !m.font) continue
+        // For gradients, only veto speculative AI text contrast warnings when
+        // each strip has a strongly contrasting backdrop and visible ink.
+        // Never report a verified ratio or award points from JPEG estimates.
+        const left = Math.max(0, Math.ceil(((x - w / 2) * width) / 100))
+        const span = Math.min(width - left, Math.ceil((w * width) / 100))
+        const dark = contrast(m.color, [45, 45, 45]) >= 7
+        const light = contrast(m.color, [220, 220, 220]) >= 7
+        const strips = !m.background && (dark || light) && span >= 24 && h * height / 100 <= m.font * 2
+            ? Array.from({ length: Math.ceil(span / 24) }, () => ({ total: 0, strong: 0 }))
+            : null
+        if (!m.background && !strips) continue
         let matches = 0,
             ink = 0,
             samples = 0
@@ -47,12 +58,20 @@ async function checkBackgrounds(buffer, elements) {
                 const offset = (j * width + i) * 3
                 const near = (color, tolerance) =>
                     color.every((v, k) => Math.abs(v - data[offset + k]) <= tolerance)
-                if (near(m.background, 12)) matches++
+                if (strips) {
+                    const strip = strips[Math.min(strips.length - 1, Math.floor((i - left) * strips.length / span))]
+                    strip.total++
+                    if (dark ? Math.max(data[offset], data[offset+1], data[offset+2]) <= 45
+                        : Math.min(data[offset], data[offset+1], data[offset+2]) >= 220) strip.strong++
+                }
+                if (m.background && near(m.background, 12)) matches++
                 else if (near(m.color, 30)) ink++
                 samples++
             }
         }
-        m.confirmed = matches > samples * 0.45 && ink >= 3
+        if (strips && ink >= Math.max(8, samples * 0.01) &&
+            strips.every(s => s.total >= 10 && s.strong >= s.total * 0.65)) m.strongBackdrop = true
+        if (m.background) m.confirmed = matches > samples * 0.45 && ink >= 3
     }
 }
 
@@ -224,7 +243,7 @@ function combine(issues, elements, measured = checks(elements)) {
         const textContrast =
             /contrast|faint text/i.test(title) &&
             !/border|outline|icon|image|illustration|focus ring/i.test(title)
-        if (textContrast && e?.metrics?.confirmed) continue
+        if (textContrast && (e?.metrics?.confirmed || e?.metrics?.strongBackdrop)) continue
         const duplicate = measured.some((m) => {
             if (!patterns[m.rule]?.test(title)) return false
             if (m.rule === "font" && e?.metrics?.font > 0 && e.metrics.font < 12) return true
