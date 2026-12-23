@@ -42,7 +42,7 @@ export function TabsTrigger({ value, children, className }) {
   const active = ctx.value === value;
 
   return (
-    <button
+    <button type="button"
       onClick={() => ctx.setValue(value)}
       className={cn(
         'relative inline-flex items-center justify-center rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors',

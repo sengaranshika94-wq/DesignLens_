@@ -1,7 +1,8 @@
-import axios from 'axios'
+import axios from 'axios';
 const api = axios.create({
-    baseURL:'https://designlens-bf97.onrender.com/api',
-    withCredentials:true
-})
+  baseURL:
+    (import.meta.env.PROD ? import.meta.env.VITE_PRODUCTION_API_URL : import.meta.env.VITE_API_URL) || '/api',
+  withCredentials: true,
+});
 
-export default api
+export default api;

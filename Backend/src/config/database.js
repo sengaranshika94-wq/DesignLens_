@@ -1,12 +1,10 @@
 const mongoose = require("mongoose")
-const dns = require("dns");
+const { log } = require("./log")
 
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
-async function connectToDb(){
-    await mongoose.connect(process.env.MONGO_URI)
-    .then(()=>{
-        console.log("connected to Db");
-    })
+module.exports = async function connectToDb() {
+    if (process.env.DNS_SERVERS) {
+        require("node:dns").setServers(process.env.DNS_SERVERS.split(",").map((host) => host.trim()))
+    }
+    await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 })
+    log("database_connected")
 }
-
-module.exports = connectToDb

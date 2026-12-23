@@ -1,70 +1,55 @@
-const mongoose = require("mongoose");
+const mongoose = require("mongoose")
 
-const analysisSchema = new mongoose.Schema({
-    design: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "designs",
-        required: true
+const score = { type: Number, required: true, min: 0, max: 100 }
+const feedback = {
+    category: { type: String, required: true },
+    title: { type: String, required: true },
+    description: { type: String, required: true },
+}
+const issue = {
+    ...feedback,
+    severity: { type: String, lowercase: true, enum: ["high", "medium", "low"], required: true },
+    whyItMatters: String,
+    recommendation: String,
+    element: { tag: String, label: String, w: Number, h: Number },
+    pageWide: Boolean,
+    position: {
+        type: new mongoose.Schema({ x: score, y: score }, { _id: false }),
+        required() {
+            return !this.pageWide
+        },
     },
+}
 
-    overallScore: {
-        type: Number,
-        required: true
-    },
-
-    summary: {
-        type: String,
-        default: ""
-    },
-
-    categoryScores: {
-        visualDesign: {
-            type: Number,
-            required: true
+const analysisSchema = new mongoose.Schema(
+    {
+        shareToken: { type: String, select: false, unique: true, sparse: true },
+        design: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "designs",
+            required: true,
         },
 
-        ux: {
-            type: Number,
-            required: true
+        overallScore: score,
+        summary: { type: String, default: "" },
+        categoryScores: {
+            visualDesign: score,
+            ux: score,
+            accessibility: score,
+            typography: score,
+            layout: score,
+            consistency: score,
         },
-
-        accessibility: {
-            type: Number,
-            required: true
-        },
-
-        typography: {
-            type: Number,
-            required: true
-        },
-
-        layout: {
-            type: Number,
-            required: true
-        },
-
-        consistency: {
-            type: Number,
-            required: true
-        }
+        strengths: [new mongoose.Schema(feedback, { _id: false })],
+        issues: [new mongoose.Schema(issue, { _id: false })],
     },
-
-    strengths: {
-        type: Array,
-        default: []
+    {
+        timestamps: true,
     },
+)
 
-    issues: {
-        type: Array,
-        default: []
-    }
-}, {
-    timestamps: true
-});
+analysisSchema.index({ design: 1, createdAt: -1, _id: -1 })
 
-const analysisModel = mongoose.model(
-    "analyses",
-    analysisSchema
-);
+const analysisModel = mongoose.model("analyses", analysisSchema)
 
-module.exports = analysisModel;
+module.exports = analysisModel

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   User,
-  Bell,
   Palette,
   ShieldCheck,
   Check,
@@ -19,7 +18,6 @@ import {
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { ThemeSelector } from '@/components/ThemeToggle';
-import { cn } from '@/lib/utils';
 
 import { updateProfile } from '@/services/authService';
 import { useAuth } from '@/context/AuthContext';
@@ -85,7 +83,6 @@ export default function SettingsPage() {
         setSuccess('');
       }, 2500);
     } catch (err) {
-      console.error('PROFILE UPDATE ERROR:', err);
 
       setError(
         err.response?.data?.message ||
@@ -115,7 +112,7 @@ export default function SettingsPage() {
         </h1>
 
         <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-          Manage your account, appearance, and notification preferences.
+          Manage your account and appearance.
         </p>
       </motion.div>
 
@@ -287,127 +284,15 @@ export default function SettingsPage() {
             </CardHeader>
 
             <CardContent>
-              <label className="mb-3 block text-sm font-medium text-foreground">
+              <p className="mb-3 block text-sm font-medium text-foreground">
                 Theme
-              </label>
+              </p>
 
               <ThemeSelector />
             </CardContent>
           </Card>
         </motion.div>
-
-        {/* Notifications */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-        >
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Bell className="h-5 w-5" />
-                </div>
-
-                <div>
-                  <CardTitle>Notifications</CardTitle>
-                  <CardDescription>
-                    Choose the notifications you want to receive.
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent className="divide-y divide-border">
-              {notificationSettings.map((setting) => (
-                <ToggleRow
-                  key={setting.key}
-                  title={setting.title}
-                  description={setting.description}
-                  defaultOn={setting.defaultOn}
-                />
-              ))}
-            </CardContent>
-          </Card>
-        </motion.div>
       </div>
     </DashboardLayout>
-  );
-}
-
-const notificationSettings = [
-  {
-    key: 'analysis-complete',
-    title: 'Analysis Complete',
-    description:
-      'Get notified when an analysis finishes processing.',
-    defaultOn: true,
-  },
-  {
-    key: 'weekly-summary',
-    title: 'Weekly Summary',
-    description:
-      'Receive a weekly summary of your design scores.',
-    defaultOn: true,
-  },
-  {
-    key: 'product-updates',
-    title: 'Product Updates',
-    description:
-      'Hear about new features and improvements.',
-    defaultOn: false,
-  },
-];
-
-function ToggleRow({
-  title,
-  description,
-  defaultOn,
-}) {
-  return (
-    <div className="flex items-center justify-between gap-5 py-4 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-foreground">
-          {title}
-        </p>
-
-        <p className="mt-1 max-w-lg text-xs leading-5 text-muted-foreground">
-          {description}
-        </p>
-      </div>
-
-      <Toggle defaultOn={defaultOn} />
-    </div>
-  );
-}
-
-function Toggle({ defaultOn = false }) {
-  const [on, setOn] = useState(defaultOn);
-
-  return (
-    <button
-      type="button"
-      onClick={() => setOn((previous) => !previous)}
-      className={cn(
-        'relative h-6 w-11 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30 focus:ring-offset-2 focus:ring-offset-background',
-        on ? 'bg-primary' : 'bg-muted'
-      )}
-      role="switch"
-      aria-checked={on}
-      aria-label={on ? 'Disable notification' : 'Enable notification'}
-    >
-      <motion.div
-        layout
-        transition={{
-          type: 'spring',
-          stiffness: 500,
-          damping: 30,
-        }}
-        className={cn(
-          'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm',
-          on ? 'left-[22px]' : 'left-0.5'
-        )}
-      />
-    </button>
   );
 }

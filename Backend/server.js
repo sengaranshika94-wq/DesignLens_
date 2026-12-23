@@ -1,17 +1,47 @@
-require("dotenv").config();
+require("dotenv").config({ quiet: true })
+const { validateEnvironment } = require("./src/config/runtime")
+const { log, failure } = require("./src/config/log")
+const mongoose = require("mongoose")
 
-const app = require("./src/app.js");
-const connectToDb = require("./src/config/database.js");
-const PORT = process.env.PORT || 3000;
 async function startServer() {
+    let port
     try {
-        app.listen(PORT, () => {
-            console.log("Server is running on port 3000");
-        }) 
-        await connectToDb();
+        port = validateEnvironment()
     } catch (error) {
-        console.error("Database connection failed:", error.message);
+        log("invalid_configuration", { reason: error.message }, "error")
+        process.exitCode = 1
+        return
+    }
+    try {
+        const app = require("./src/app")
+        const connectToDb = require("./src/config/database")
+        await connectToDb()
+        let stopWorker
+        const server = app.listen(port, () => {
+            stopWorker = require("./src/services/analysisJobs").startWorker()
+            log("listening", { port })
+        })
+        server.once("error", async (error) => {
+            failure("listen_failed", error)
+            process.exitCode = 1
+            await mongoose.disconnect()
+        })
+        const shutdown = () => {
+            app.locals.draining = true
+            log("server_draining")
+            const remaining = stopWorker?.()
+            server.close(async () => {
+                await remaining
+                await mongoose.disconnect().catch((error) => failure("disconnect_failed", error))
+            })
+            setTimeout(() => process.exit(1), 30000).unref()
+        }
+        process.once("SIGTERM", shutdown)
+        process.once("SIGINT", shutdown)
+    } catch (error) {
+        process.exitCode = 1
+        failure("startup_failed", error)
     }
 }
 
-startServer();
+startServer()

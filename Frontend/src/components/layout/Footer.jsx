@@ -1,18 +1,10 @@
-import { Link } from 'react-router-dom';
-import { Github, Twitter, Linkedin } from 'lucide-react';
 import Logo from '@/components/Logo';
 
 const footerLinks = [
   { label: 'Product', href: '/#product' },
   { label: 'Features', href: '/#features' },
   { label: 'How it Works', href: '/#how-it-works' },
-  { label: 'Pricing', href: '/#pricing' },
-];
-
-const socialLinks = [
-  { icon: Github, href: 'https://github.com', label: 'GitHub' },
-  { icon: Twitter, href: 'https://twitter.com', label: 'Twitter' },
-  { icon: Linkedin, href: 'https://linkedin.com', label: 'LinkedIn' },
+  { label: 'Pricing', href: '/#plans' },
 ];
 
 export default function Footer() {
@@ -38,39 +30,13 @@ export default function Footer() {
                   {link.label}
                 </a>
               ))}
-              <a
-                href="https://github.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                GitHub
-              </a>
-            </div>
-            <div className="flex gap-3">
-              {socialLinks.map(({ icon: Icon, href, label }) => (
-                <a
-                  key={label}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={label}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
-                >
-                  <Icon className="h-4 w-4" />
-                </a>
-              ))}
             </div>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row">
           <p>&copy; {new Date().getFullYear()} DesignLens. All rights reserved.</p>
-          <div className="flex gap-4">
-            <a href="#" className="hover:text-foreground">Privacy</a>
-            <a href="#" className="hover:text-foreground">Terms</a>
-            <a href="#" className="hover:text-foreground">Security</a>
-          </div>
+
         </div>
       </div>
     </footer>

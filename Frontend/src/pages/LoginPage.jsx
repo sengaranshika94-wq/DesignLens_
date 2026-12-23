@@ -44,7 +44,6 @@ export default function LoginPage() {
 
     navigate('/dashboard', { replace: true });
   } catch (err) {
-    console.error('LOGIN ERROR:', err);
 
     setError(
       err.response?.data?.message ||

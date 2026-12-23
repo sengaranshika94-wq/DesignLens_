@@ -4,8 +4,8 @@ import { Upload, ScanLine, CheckCircle2 } from 'lucide-react';
 const steps = [
   {
     number: '01',
-    title: 'Upload',
-    description: 'Upload a screenshot of your website.',
+    title: 'Add a design',
+    description: 'Paste a public website URL or upload a screenshot.',
     icon: Upload,
   },
   {
@@ -19,7 +19,7 @@ const steps = [
     number: '03',
     title: 'Improve',
     description:
-      'Get actionable recommendations and an overall design score.',
+      'Select numbered markers to review each finding and suggested change.',
     icon: CheckCircle2,
   },
 ];
@@ -45,7 +45,7 @@ export default function HowItWorks() {
             transition={{ duration: 0.5, delay: 0.1 }}
             className="mt-3 text-muted-foreground"
           >
-            Three simple steps from screenshot to actionable insight.
+            Go from a website or screenshot to specific design changes.
           </motion.p>
         </div>
 

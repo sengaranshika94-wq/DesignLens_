@@ -103,6 +103,7 @@ export default function Pricing() {
                 <span className="text-sm text-muted-foreground">{plan.period}</span>
               </div>
               <Button
+                disabled={plan.name !== 'Free'}
                 variant={plan.highlighted ? 'gradient' : 'outline'}
                 className="mt-5 w-full"
                 onClick={() => {

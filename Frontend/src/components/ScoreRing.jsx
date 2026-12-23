@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { cn, getScoreStroke, getScoreLabel } from '@/lib/utils';
 
@@ -11,17 +11,19 @@ export default function ScoreRing({
   animate = true,
 }) {
   const [displayScore, setDisplayScore] = useState(0);
+  const current = useRef(0);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const strokeColor = getScoreStroke(score);
 
   useEffect(() => {
     if (!animate) {
+      current.current = score;
       setDisplayScore(score);
       return;
     }
     let frame;
-    const start = displayScore;
+    const start = current.current;
     const diff = score - start;
     const duration = 1200;
     const startTime = performance.now();
@@ -30,13 +32,13 @@ export default function ScoreRing({
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayScore(Math.round(start + diff * eased));
+      current.current = Math.round(start + diff * eased);
+      setDisplayScore(current.current);
       if (progress < 1) frame = requestAnimationFrame(tick);
     };
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [score, animate]);
 
   const offset = circumference - (displayScore / 100) * circumference;
@@ -46,7 +48,7 @@ export default function ScoreRing({
       className={cn('relative inline-flex items-center justify-center', className)}
       style={{ width: size, height: size }}
     >
-      <svg
+      <svg aria-hidden="true"
         width={size}
         height={size}
         viewBox={`0 0 ${size} ${size}`}

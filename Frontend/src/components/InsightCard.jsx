@@ -2,7 +2,6 @@ import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Lightbulb,
-  CheckCircle2,
   ArrowRight,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -46,8 +45,7 @@ export default function InsightCard({
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay }}
       className={className}
     >

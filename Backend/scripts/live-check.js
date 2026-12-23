@@ -1,0 +1,247 @@
+// Explicitly opt in. This uses real ImageKit and Gemini quota and a temporary account.
+const assert = require("node:assert/strict")
+const { randomUUID } = require("node:crypto")
+const sharp = require("sharp")
+const mongoose = require("mongoose")
+require("dotenv").config({ quiet: true })
+const users = require("../src/models/userModel")
+const designs = require("../src/models/designModel")
+const analyses = require("../src/models/analysisModel")
+const connect = require("../src/config/database")
+const base = "http://localhost:5173/api"
+let cookie, owner, designId
+const username = "qa" + randomUUID().replaceAll("-", "").slice(0, 12)
+const email = username + "@example.invalid"
+const password = "Qa9" + randomUUID()
+
+async function call(path, method = "GET", body, status = 200, anon = false) {
+    const headers = { origin: "http://localhost:5173" }
+    if (cookie && !anon) headers.cookie = cookie
+    if (body && !(body instanceof FormData)) {
+        headers["content-type"] = "application/json"
+        body = JSON.stringify(body)
+    }
+    const response = await fetch(base + path, { method, body, headers, signal: AbortSignal.timeout(320000) })
+    const data = await response.json()
+    const route = path.split("?")[0].replace(/\/[a-f0-9-]{24,}/g, "/:id")
+    console.log(method, route, response.status)
+    if (![status].flat().includes(response.status)) throw Error(route + " " + response.status + " " + data.message)
+    if (response.headers.has("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
+    return data
+}
+
+async function awaitReports(expected) {
+    const deadline = Date.now() + 40 * 60000
+    while (Date.now() < deadline) {
+        const { analyses: items, unfinished } = await call("/analysis/history")
+        if (items.length === expected && !unfinished.length) return items
+        if (unfinished.some(item => item.status === "failed")) throw Error("Automatic retries exhausted")
+        await new Promise(resolve => setTimeout(resolve, 15000))
+    }
+    throw Error("Timed out waiting for queued analyses")
+}
+
+async function run() {
+    if (!process.argv.includes("--live")) throw Error("Pass --live to test local servers.")
+    await call("/ready")
+    await connect()
+    await call("/auth/getUser", "GET", undefined, 401)
+    owner = (await call("/auth/register", "POST", { username, email, password }, 201)).user.id
+    await call("/auth/register", "POST", { username, email, password }, 409)
+    await call("/auth/login", "POST", { identifier: username, password })
+    assert.equal((await call("/auth/getUser")).user._id, owner)
+    await call("/auth/profile", "PATCH", { username: username + "b", email })
+    assert.equal((await call("/auth/getUser")).user.username, username + "b")
+    assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (process.argv.includes("--devices")) {
+        return checkDevices()
+    }
+    const hackerNews = process.argv.includes("--hacker-news")
+    if (process.argv.includes("--url") || hackerNews) {
+        const host = hackerNews ? "news.ycombinator.com" : "example.com"
+        const data = await call(
+            "/designs/capture",
+            "POST",
+            { url: "https://" + host, title: "QA Birdwatch" },
+            201,
+        )
+        designId = data.design._id
+        assert.equal(data.design.captureElements, undefined)
+        assert.equal(data.design.sourceHost, host)
+        const captured = await designs.findById(designId).select("+captureElements")
+        assert.ok(captured.captureElements.length)
+    } else {
+        const form = new FormData()
+        const image = await sharp(
+            Buffer.from(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="720"><rect width="1100" height="720" fill="#e8efff"/><rect width="1100" height="94" fill="white"/><g fill="#13214c" font-family="Arial"><text x="58" y="59" font-size="30">Birdwatch</text><text x="701" y="55" font-size="18">Home     Routes     About     Sign in</text><text x="60" y="283" font-size="64">Find your next walk.</text><text x="60" y="345" font-size="19" fill="#abb2c6">Browse local routes and keep a record of every bird you see.</text><rect x="60" y="406" width="210" height="58" rx="9" fill="#3241ba"/><text x="86" y="443" fill="white" font-size="20">Browse routes</text><circle cx="870" cy="360" r="152" fill="#99afcf"/></g></svg>',
+            ),
+        )
+            .png()
+            .toBuffer()
+        form.append("title", "QA Birdwatch")
+        form.append("screenshot", new Blob([image], { type: "image/png" }), "birdwatch.png")
+        designId = (await call("/designs", "POST", form, 201)).design._id
+    }
+    assert.equal((await call("/designs")).designs.length, 1)
+    assert.equal((await call("/analysis/history")).unfinished.length, 1)
+    const submitted = await call("/analysis/" + designId, "POST", undefined, [201, 202])
+    const report = submitted.queued
+        ? (await call("/analysis/" + (await awaitReports(1))[0]._id)).analysis
+        : submitted.analysis
+    assert.ok(report.overallScore >= 0 && report.overallScore <= 100)
+    console.log("Report score and issues", report.overallScore, report.issues.length)
+    console.log("Measured element matches", report.issues.filter((issue) => issue.element?.tag).length)
+    if (hackerNews) {
+        const snapshot = await designs.findById(designId).select("+captureElements")
+        for (const issue of report.issues) {
+            if (issue.pageWide) {
+                assert.equal(issue.position, undefined)
+                continue
+            }
+            if (!issue.element?.tag) continue
+            const match = snapshot.captureElements.some(
+                (e) =>
+                    e.x === issue.position.x &&
+                    e.y === issue.position.y &&
+                    e.tag === issue.element.tag &&
+                    e.label === issue.element.label &&
+                    e.w === issue.element.w &&
+                    e.h === issue.element.h,
+            )
+            assert.ok(match, "Marker must match the saved capture")
+            console.log(issue.title, issue.element.label, issue.position)
+        }
+    }
+    const path = "/analysis/" + report._id
+    assert.equal((await call(path)).analysis.design._id, designId)
+    assert.equal((await call("/analysis/dashboard")).total, 1)
+    assert.equal((await call("/analysis/history?q=bird&limit=1")).total, 1)
+    assert.equal((await call("/analysis/design/" + designId)).analyses.length, 1)
+    const token = (await call(path + "/share", "POST")).shareToken
+    const shared = "/analysis/shared/" + token
+    const publicReport = (await call(shared, "GET", undefined, 200, true)).analysis
+    assert.equal(publicReport.design.user, undefined)
+    assert.equal(publicReport.shareToken, undefined)
+    await call(path + "/share", "DELETE")
+    await call(shared, "GET", undefined, 404, true)
+    await call("/designs/" + designId, "DELETE")
+    assert.equal(await analyses.countDocuments({ design: designId }), 0)
+    assert.equal((await call("/analysis/history")).total, 0)
+    await call("/auth/logout", "POST")
+    await call("/auth/getUser", "GET", undefined, 401)
+    console.log("Live workflow passed")
+}
+
+async function checkDevices() {
+    const { chromium } = require("playwright")
+    const browser = await chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const context = await browser.newContext()
+        await context.addCookies([
+            { name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: "http://localhost:5173" },
+        ])
+        const page = await context.newPage()
+        page.on("pageerror", (error) => console.log(error.message.slice(0, 100)))
+        page.on("response", (response) => {
+            if (response.request().method() === "POST") console.log("Browser POST", response.status())
+        })
+        await page.goto("http://localhost:5173/analyze")
+        await page.locator("#websiteUrl").fill("news.ycombinator.com")
+        await page.getByText("Both", { exact: true }).click()
+        await page.getByRole("button", { name: "Analyze both devices" }).click()
+        const viewer = page.locator('section[aria-label="Screenshot findings"]')
+        await viewer.or(page.getByRole("alert")).or(page.getByText("Retry scheduled", {exact: true}))
+            .first().waitFor({ timeout: 550000 })
+        if (await page.getByRole("alert").first().isVisible()) throw Error(await page.getByRole("alert").first().innerText())
+        if (!await viewer.isVisible()) {
+            const reports = await awaitReports(2)
+            const mobile = reports.find(item => item.design.device === "mobile")
+            await page.goto("http://localhost:5173/results/" + mobile._id)
+        }
+        const saved = (await call("/designs")).designs
+        assert.equal(saved.length, 2)
+        const history = (await call("/analysis/history")).analyses
+        assert.deepEqual(history.map((item) => item.design.device).sort(), ["desktop", "mobile"])
+        for (const [device, width] of [
+            ["mobile", 390],
+            ["desktop", 1440],
+        ]) {
+            if (device === "desktop") await page.getByRole("button", { name: "Desktop", exact: true }).click()
+            await viewer.getByText(new RegExp(width + " px wide")).waitFor()
+            const img = viewer.locator("img")
+            await img.evaluate((el) => el.decode())
+            assert.equal(await img.evaluate((el) => el.naturalWidth), width)
+            const id = page.url().split("/").at(-1)
+            const path = "/analysis/" + id
+            const report = (await call(path)).analysis
+            assert.equal(report.design.device, device)
+            assert.equal(report.design.captureGroup, undefined)
+            assert.equal(report.companion.id, history.find((item) => item.design.device !== device)._id)
+            const snapshot = await designs.findById(report.design._id).select("+captureElements")
+            const search = snapshot.captureElements.find((e) => e.tag === "input" && e.label === "Search:")
+            assert.ok(search?.hasCaption, "Search caption should be visible in both layouts")
+            const local = report.issues.filter((item) => !item.pageWide)
+            const markers = viewer.locator('button[aria-label^="Finding "]')
+            assert.equal(await markers.count(), local.length)
+            for (const [i, issue] of local.entries()) {
+                await markers.nth(i).click()
+                if (issue.element?.tag) {
+                    assert.ok(
+                        snapshot.captureElements.some(
+                            (e) =>
+                                e.x === issue.position.x &&
+                                e.y === issue.position.y &&
+                                e.label === issue.element.label &&
+                                e.tag === issue.element.tag,
+                        ),
+                    )
+                    const box = await img.boundingBox()
+                    const rect = await viewer.locator("div.border-sky-500").boundingBox()
+                    assert.ok(
+                        Math.abs(rect.x + rect.width / 2 - box.x - (box.width * issue.position.x) / 100) <
+                            1.1,
+                    )
+                    assert.ok(
+                        Math.abs(rect.y + rect.height / 2 - box.y - (box.height * issue.position.y) / 100) <
+                            1.1,
+                    )
+                }
+                console.log(device, issue.title, issue.element?.label, issue.position)
+            }
+            const token = (await call(path + "/share", "POST")).shareToken
+            const shared = (await call("/analysis/shared/" + token, "GET", undefined, 200, true)).analysis
+            assert.equal(shared.design.device, device)
+            assert.equal(shared.companion, undefined)
+            assert.equal(shared.design.captureGroup, undefined)
+            await call(path + "/share", "DELETE")
+        }
+        console.log("Device workflow passed")
+    } finally {
+        await browser.close()
+        for (const design of await designs.find({ user: owner })) {
+            await call("/designs/" + design._id, "DELETE")
+        }
+    }
+}
+
+async function cleanup() {
+    if (!owner) return
+    if (designId && (await designs.exists({ _id: designId, user: owner }))) {
+        await call("/designs/" + designId, "DELETE")
+    }
+    assert.equal(await designs.countDocuments({ user: owner }), 0)
+    assert.equal((await users.deleteOne({ _id: owner, email })).deletedCount, 1)
+    console.log("Test account removed")
+}
+
+run()
+    .finally(cleanup)
+    .catch((error) => {
+        console.error(error.name, error.message.slice(0, 140))
+        process.exitCode = 1
+    })
+    .finally(() => mongoose.disconnect())

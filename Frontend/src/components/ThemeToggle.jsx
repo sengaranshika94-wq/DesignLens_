@@ -7,7 +7,7 @@ export function ThemeToggle({ className }) {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <button
+    <button type="button"
       onClick={toggleTheme}
       aria-label="Toggle theme"
       className={cn(
@@ -53,7 +53,7 @@ export function ThemeSelector({ className }) {
   return (
     <div className={cn('flex gap-2', className)}>
       {options.map(({ value, label, icon: Icon }) => (
-        <button
+        <button type="button"
           key={value}
           onClick={() => setTheme(value)}
           className={cn(

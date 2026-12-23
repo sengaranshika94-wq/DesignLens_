@@ -1,9 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Link,
-  useNavigate,
-  useParams,
-} from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 
 import {
@@ -21,7 +17,6 @@ import {
   Type,
   Eye,
   Ruler,
-  Check,
 } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -30,9 +25,11 @@ import ScoreCard from '@/components/ScoreCard';
 import InsightCard from '@/components/InsightCard';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import MarkerViewer from '@/components/MarkerViewer';
 import WebsitePreview from '@/components/WebsitePreview';
 
-import { getAnalysis } from '@/services/analysisService';
+import ReportSharing from '@/components/ReportSharing';
+import { getAnalysis, getSharedAnalysis, analyzeDesign } from '@/services/analysisService';
 import { formatDate } from '@/lib/utils';
 import { analysisResult } from '@/data/mockData';
 
@@ -108,11 +105,11 @@ const demoSectionConfig = {
 ========================================================= */
 
 export default function ResultsPage() {
-  const { id } = useParams();
+  const { id, token } = useParams();
   const navigate = useNavigate();
 
   const [analysis, setAnalysis] = useState(null);
-  const [loading, setLoading] = useState(Boolean(id));
+  const [loading, setLoading] = useState(Boolean(id || token));
   const [error, setError] = useState('');
 
   /*
@@ -123,51 +120,67 @@ export default function ResultsPage() {
    * /results
    */
   useEffect(() => {
-    if (!id) {
+    if (!id && !token) {
       setAnalysis(null);
       setLoading(false);
       return;
     }
 
+    let active = true;
     async function fetchAnalysis() {
       try {
         setLoading(true);
         setError('');
 
-        const data = await getAnalysis(id);
+        const data = token ? await getSharedAnalysis(token) : await getAnalysis(id);
 
         if (!data?.analysis) {
           throw new Error('Analysis data was not returned.');
         }
 
-        setAnalysis(data.analysis);
+        if (active) setAnalysis(data.analysis);
       } catch (err) {
-        console.error('Failed to fetch analysis:', err);
-
-        setError(
-          err.response?.data?.message ||
-            err.message ||
-            'Failed to load this analysis.'
-        );
+        if (active) setError(err.response?.data?.message || err.message || 'Failed to load this analysis.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     fetchAnalysis();
-  }, [id]);
+    return () => { active = false; };
+  }, [id, token]);
+
+  if (token) {
+    return (
+      <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-8">
+        <Link to="/" className="mb-6 inline-block font-semibold text-primary">
+          DesignLens
+        </Link>
+        {loading ? (
+          <p role="status">Loading shared report...</p>
+        ) : error || !analysis ? (
+          <div className="rounded-xl border border-border p-6">
+            <h1 className="text-xl font-semibold">Shared report unavailable</h1>
+            <p role="alert" className="my-3">
+              {error}
+            </p>
+            <Button onClick={() => window.location.reload()}>Try again</Button>
+          </div>
+        ) : (
+          <RealResultsPage analysis={analysis} shared />
+        )}
+      </main>
+    );
+  }
 
   /* =======================================================
      DEMO REPORT
   ======================================================= */
 
-  if (!id) {
+  if (!id && !token) {
     return (
       <DashboardLayout>
-        <DemoResultsPage
-          demo={analysisResult}
-          navigate={navigate}
-        />
+        <DemoResultsPage demo={analysisResult} navigate={navigate} />
       </DashboardLayout>
     );
   }
@@ -183,9 +196,7 @@ export default function ResultsPage() {
           <div className="flex flex-col items-center gap-3">
             <div className="h-10 w-10 animate-spin rounded-full border-2 border-primary border-t-transparent" />
 
-            <p className="text-sm text-muted-foreground">
-              Loading your analysis...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading your analysis...</p>
           </div>
         </div>
       </DashboardLayout>
@@ -205,26 +216,18 @@ export default function ResultsPage() {
               <AlertTriangle className="h-6 w-6 text-destructive" />
             </div>
 
-            <h2 className="text-lg font-semibold text-foreground">
-              Unable to load analysis
-            </h2>
+            <h2 className="text-lg font-semibold text-foreground">Unable to load analysis</h2>
 
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {error || 'This analysis could not be found.'}
             </p>
 
             <div className="mt-5 flex justify-center gap-2">
-              <Button
-                variant="outline"
-                onClick={() => navigate('/history')}
-              >
+              <Button variant="outline" onClick={() => navigate('/history')}>
                 Back to History
               </Button>
 
-              <Button
-                variant="gradient"
-                onClick={() => navigate('/analyze')}
-              >
+              <Button variant="gradient" onClick={() => navigate('/analyze')}>
                 New Analysis
               </Button>
             </div>
@@ -240,10 +243,7 @@ export default function ResultsPage() {
 
   return (
     <DashboardLayout>
-      <RealResultsPage
-        analysis={analysis}
-        navigate={navigate}
-      />
+      <RealResultsPage analysis={analysis} navigate={navigate} />
     </DashboardLayout>
   );
 }
@@ -252,35 +252,34 @@ export default function ResultsPage() {
    REAL RESULTS
 ========================================================= */
 
-function RealResultsPage({ analysis, navigate }) {
-  const [copied, setCopied] = useState(false);
+export function RealResultsPage({ analysis, navigate, shared = false }) {
+  const [sharing, setSharing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
 
-  const websiteName =
-    analysis.design?.title || 'Untitled Design';
+  async function rerun() {
+    setBusy(true);
+    setActionError('');
+    try {
+      const data = await analyzeDesign(analysis.design._id);
+      navigate(data.queued ? '/history' : '/results/' + data.analysis._id);
+    } catch (error) {
+      setActionError(error.response?.data?.message || 'Analysis failed. Try again from History.');
+      setBusy(false);
+    }
+  }
 
-  const screenshotUrl =
-    analysis.design?.screenshotUrl || '';
+  const websiteName = analysis.design?.title || 'Untitled Design';
 
-  const createdDate =
-    analysis.createdAt ||
-    analysis.design?.createdAt ||
-    null;
+  const focusMarker = useRef(null);
 
-  const score = Math.max(
-    0,
-    Math.min(
-      100,
-      Number(analysis.overallScore) || 0
-    )
-  );
+  const createdDate = analysis.createdAt || analysis.design?.createdAt || null;
 
-  const totalIssues = Array.isArray(analysis.issues)
-    ? analysis.issues.length
-    : 0;
+  const score = Math.max(0, Math.min(100, Number(analysis.overallScore) || 0));
 
-  const strengths = Array.isArray(analysis.strengths)
-    ? analysis.strengths
-    : [];
+  const totalIssues = Array.isArray(analysis.issues) ? analysis.issues.length : 0;
+
+  const strengths = Array.isArray(analysis.strengths) ? analysis.strengths : [];
 
   const scoreLabel =
     score >= 90
@@ -339,25 +338,14 @@ function RealResultsPage({ analysis, navigate }) {
   ======================================================= */
 
   const insights = useMemo(() => {
-    const issues = Array.isArray(analysis.issues)
-      ? analysis.issues
-      : [];
+    const issues = Array.isArray(analysis.issues) ? analysis.issues : [];
 
     return {
-      needsAttention: issues.filter(
-        (issue) =>
-          issue?.severity?.toLowerCase() === 'high'
-      ),
+      needsAttention: issues.filter((issue) => issue?.severity?.toLowerCase() === 'high'),
 
-      improvements: issues.filter(
-        (issue) =>
-          issue?.severity?.toLowerCase() === 'medium'
-      ),
+      improvements: issues.filter((issue) => issue?.severity?.toLowerCase() === 'medium'),
 
-      minorIssues: issues.filter(
-        (issue) =>
-          issue?.severity?.toLowerCase() === 'low'
-      ),
+      minorIssues: issues.filter((issue) => issue?.severity?.toLowerCase() === 'low'),
     };
   }, [analysis.issues]);
 
@@ -372,66 +360,21 @@ function RealResultsPage({ analysis, navigate }) {
 
     return analysis.issues
       .filter((issue) => {
+        if (issue?.pageWide) return false;
         const x = Number(issue?.position?.x);
         const y = Number(issue?.position?.y);
 
-        return (
-          Number.isFinite(x) &&
-          Number.isFinite(y) &&
-          x >= 0 &&
-          x <= 100 &&
-          y >= 0 &&
-          y <= 100
-        );
+        return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 100 && y >= 0 && y <= 100;
       })
       .map((issue, index) => ({
-        label:
-          issue.title ||
-          `Issue ${index + 1}`,
-
-        severity:
-          issue.severity || 'medium',
-
-        position: {
-          x: Number(issue.position.x),
-          y: Number(issue.position.y),
-        },
+        ...issue,
+        original: issue,
+        number: index + 1,
+        title: issue.title || 'Issue ' + (index + 1),
+        severity: issue.severity?.toLowerCase() || 'medium',
+        position: { x: Number(issue.position.x), y: Number(issue.position.y) },
       }));
   }, [analysis.issues]);
-
-  /* =======================================================
-     SHARE
-  ======================================================= */
-
-  const handleShare = async () => {
-    const url = window.location.href;
-
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `DesignLens — ${websiteName}`,
-          text: `Design audit for ${websiteName}`,
-          url,
-        });
-
-        return;
-      }
-
-      await navigator.clipboard.writeText(url);
-
-      setCopied(true);
-
-      window.setTimeout(() => {
-        setCopied(false);
-      }, 2500);
-    } catch (err) {
-      if (err?.name === 'AbortError') {
-        return;
-      }
-
-      console.error('Share failed:', err);
-    }
-  };
 
   /* =======================================================
      EXPORT
@@ -449,24 +392,20 @@ function RealResultsPage({ analysis, navigate }) {
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex min-w-0 items-start gap-3">
-          <Link to="/history">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Back to history"
-            >
-              <ArrowLeft className="h-4.5 w-4.5" />
-            </Button>
-          </Link>
+          {!shared && (
+            <Link to="/history">
+              <Button variant="outline" size="icon" aria-label="Back to history">
+                <ArrowLeft className="h-4.5 w-4.5" />
+              </Button>
+            </Link>
+          )}
 
           <div className="min-w-0">
             <div className="mb-1 inline-flex rounded-md bg-primary/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">
               AI Design Audit
             </div>
 
-            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
-              {websiteName}
-            </h1>
+            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{websiteName}</h1>
 
             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
               {createdDate && (
@@ -478,67 +417,47 @@ function RealResultsPage({ analysis, navigate }) {
 
               <span className="flex items-center gap-1">
                 <AlertTriangle className="h-3 w-3" />
-
-                {totalIssues}{' '}
-                {totalIssues === 1
-                  ? 'issue'
-                  : 'issues'}
+                {totalIssues} {totalIssues === 1 ? 'issue' : 'issues'}
               </span>
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/analyze')}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Re-analyze
-          </Button>
+          {!shared && (
+            <>
+              <Button variant="outline" size="sm" onClick={rerun} disabled={busy}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                {busy ? 'Analyzing...' : 'Re-analyze'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-expanded={sharing}
+                onClick={() => setSharing((value) => !value)}
+              >
+                <Share2 className="h-3.5 w-3.5" /> Share
+              </Button>
+            </>
+          )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleShare}
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5" />
-            ) : (
-              <Share2 className="h-3.5 w-3.5" />
-            )}
-
-            {copied ? 'Copied' : 'Share'}
-          </Button>
-
-          <Button
-            variant="gradient"
-            size="sm"
-            onClick={handleExport}
-          >
+          <Button variant="gradient" size="sm" onClick={handleExport}>
             <Download className="h-3.5 w-3.5" />
             Export
           </Button>
         </div>
       </div>
 
-      {/* Share feedback */}
-      {copied && (
-        <motion.div
-          initial={{
-            opacity: 0,
-            y: -5,
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-          }}
-          className="mb-4 flex items-center gap-2 rounded-lg border border-success/20 bg-success/10 px-4 py-2.5 text-sm text-success print:hidden"
-        >
-          <Check className="h-4 w-4" />
-          Report link copied to clipboard.
-        </motion.div>
+      <h1 className="hidden print:block text-xl font-bold">{websiteName}</h1>
+      {actionError && (
+        <p role="alert" className="mb-4 text-destructive">
+          {actionError}
+        </p>
+      )}
+      {!shared && (
+        <div hidden={!sharing}>
+          <ReportSharing analysis={analysis} />
+        </div>
       )}
 
       {/* ===================================================
@@ -550,35 +469,24 @@ function RealResultsPage({ analysis, navigate }) {
             SCREENSHOT
         ================================================== */}
 
-        <section>
-          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                Screenshot Preview
-              </p>
-
-              <p className="mt-1 text-xs text-muted-foreground">
-                Visual findings are positioned directly on the design.
-              </p>
+        {!shared && analysis.companion && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 print:hidden">
+            <span className="text-sm font-semibold">Device reports</span>
+            <div className="flex gap-2">
+              {['desktop', 'mobile'].map(device => {
+                const current = device === analysis.design.device;
+                return (
+                  <Button key={device} size="sm" variant={current ? 'default' : 'outline'}
+                    aria-pressed={current} disabled={current}
+                    onClick={() => navigate('/results/' + analysis.companion.id)}>
+                    {device === 'desktop' ? 'Desktop' : 'Mobile'}
+                  </Button>
+                );
+              })}
             </div>
-
-            {analysisMarkers.length > 0 && (
-              <span className="w-fit rounded-md bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary">
-                {analysisMarkers.length}{' '}
-                {analysisMarkers.length === 1
-                  ? 'marker'
-                  : 'markers'}
-              </span>
-            )}
           </div>
-
-          <WebsitePreview
-            imageUrl={screenshotUrl}
-            showMarkers
-            markers={analysisMarkers}
-            className="w-full"
-          />
-        </section>
+        )}
+        <MarkerViewer key={analysis._id} design={analysis.design} markers={analysisMarkers} focusMarker={focusMarker} />
 
         {/* =================================================
             SUMMARY
@@ -602,13 +510,9 @@ function RealResultsPage({ analysis, navigate }) {
               </div>
 
               <div>
-                <h2 className="text-sm font-semibold text-foreground">
-                  AI Summary
-                </h2>
+                <h2 className="text-sm font-semibold text-foreground">AI Summary</h2>
 
-                <p className="mt-1.5 text-sm leading-7 text-muted-foreground">
-                  {analysis.summary}
-                </p>
+                <p className="mt-1.5 text-sm leading-7 text-muted-foreground">{analysis.summary}</p>
               </div>
             </div>
           </motion.section>
@@ -635,32 +539,15 @@ function RealResultsPage({ analysis, navigate }) {
             className="flex min-h-[300px] items-center justify-center rounded-2xl border border-border bg-card p-6"
           >
             <div className="flex flex-col items-center text-center">
-              <p className="mb-4 text-sm font-medium text-muted-foreground">
-                Overall Score
-              </p>
+              <p className="mb-4 text-sm font-medium text-muted-foreground">Overall Score</p>
 
-              <ScoreRing
-                score={score}
-                size={150}
-                strokeWidth={12}
-              />
+              <ScoreRing score={score} size={150} strokeWidth={12} />
 
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <Badge
-                  variant={
-                    score >= 70
-                      ? 'success'
-                      : 'warning'
-                  }
-                >
-                  {scoreLabel}
-                </Badge>
+                <Badge variant={score >= 70 ? 'success' : 'warning'}>{scoreLabel}</Badge>
 
                 <span className="text-xs text-muted-foreground">
-                  {totalIssues}{' '}
-                  {totalIssues === 1
-                    ? 'issue found'
-                    : 'issues found'}
+                  {totalIssues} {totalIssues === 1 ? 'issue found' : 'issues found'}
                 </span>
               </div>
             </div>
@@ -669,13 +556,9 @@ function RealResultsPage({ analysis, navigate }) {
           {/* Category Scores */}
           <div className="lg:col-span-2">
             <div className="mb-3">
-              <h2 className="text-sm font-semibold text-foreground">
-                Category Scores
-              </h2>
+              <h2 className="text-sm font-semibold text-foreground">Category Scores</h2>
 
-              <p className="mt-1 text-xs text-muted-foreground">
-                A breakdown of your design performance.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">A breakdown of your design performance.</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -699,9 +582,7 @@ function RealResultsPage({ analysis, navigate }) {
         {strengths.length > 0 && (
           <section>
             <div className="mb-4">
-              <h2 className="text-lg font-semibold text-foreground">
-                What&apos;s Working
-              </h2>
+              <h2 className="text-lg font-semibold text-foreground">What&apos;s Working</h2>
 
               <p className="mt-1 text-sm text-muted-foreground">
                 Areas where your design is already performing well.
@@ -711,17 +592,14 @@ function RealResultsPage({ analysis, navigate }) {
             <div className="grid gap-3 md:grid-cols-2">
               {strengths.map((strength, index) => (
                 <motion.div
-                  key={`${strength.title || 'strength'}-${index}`}
+                  key={strength._id || JSON.stringify(strength)}
                   initial={{
                     opacity: 0,
                     y: 10,
                   }}
-                  whileInView={{
+                  animate={{
                     opacity: 1,
                     y: 0,
-                  }}
-                  viewport={{
-                    once: true,
                   }}
                   transition={{
                     duration: 0.3,
@@ -736,8 +614,7 @@ function RealResultsPage({ analysis, navigate }) {
 
                     <div>
                       <h3 className="text-sm font-semibold text-foreground">
-                        {strength.title ||
-                          'Strong design choice'}
+                        {strength.title || 'Strong design choice'}
                       </h3>
 
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
@@ -757,13 +634,9 @@ function RealResultsPage({ analysis, navigate }) {
 
         <section>
           <div className="mb-4">
-            <h2 className="text-lg font-semibold text-foreground">
-              AI Findings
-            </h2>
+            <h2 className="text-lg font-semibold text-foreground">AI Findings</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">
-              Issues identified from your uploaded design.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Issues identified from your uploaded design.</p>
           </div>
 
           {totalIssues === 0 ? (
@@ -772,9 +645,7 @@ function RealResultsPage({ analysis, navigate }) {
                 <CheckCircle2 className="h-5.5 w-5.5 text-success" />
               </div>
 
-              <h3 className="font-semibold text-foreground">
-                No issues reported
-              </h3>
+              <h3 className="font-semibold text-foreground">No issues reported</h3>
 
               <p className="mt-1 text-sm text-muted-foreground">
                 The AI analysis did not identify any issues in this design.
@@ -782,67 +653,67 @@ function RealResultsPage({ analysis, navigate }) {
             </div>
           ) : (
             <div className="space-y-6">
-              {Object.entries(realSectionConfig).map(
-                ([key, config]) => {
-                  const items = insights[key];
+              {Object.entries(realSectionConfig).map(([key, config]) => {
+                const items = insights[key];
 
-                  if (!items || items.length === 0) {
-                    return null;
-                  }
-
-                  const Icon = config.icon;
-
-                  return (
-                    <div key={key}>
-                      <div className="mb-3 flex items-center gap-2.5">
-                        <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-lg ${config.bg}`}
-                        >
-                          <Icon
-                            className={`h-4.5 w-4.5 ${config.color}`}
-                            size={18}
-                          />
-                        </div>
-
-                        <h3 className="text-base font-semibold text-foreground">
-                          {config.title}
-                        </h3>
-
-                        <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                          {items.length}
-                        </span>
-                      </div>
-
-                      <div className="grid gap-3">
-                        {items.map((item, index) => (
-                          <InsightCard
-                            key={`${item.title || 'issue'}-${index}`}
-                            title={
-                              item.title ||
-                              'Design issue'
-                            }
-                            explanation={
-                              item.description ||
-                              item.explanation ||
-                              item.whyItMatters ||
-                              'No additional explanation was provided.'
-                            }
-                            recommendation={
-                              item.recommendation ||
-                              'Review this part of the design and consider improving it.'
-                            }
-                            severity={
-                              item.severity ||
-                              'medium'
-                            }
-                            delay={index * 0.05}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
+                if (!items || items.length === 0) {
+                  return null;
                 }
-              )}
+
+                const Icon = config.icon;
+
+                return (
+                  <div key={key}>
+                    <div className="mb-3 flex items-center gap-2.5">
+                      <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${config.bg}`}>
+                        <Icon className={`h-4.5 w-4.5 ${config.color}`} size={18} />
+                      </div>
+
+                      <h3 className="text-base font-semibold text-foreground">{config.title}</h3>
+
+                      <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        {items.length}
+                      </span>
+                    </div>
+
+                    <div className="grid gap-3">
+                      {items.map((item, index) => {
+                        const markerIndex = analysisMarkers.findIndex((marker) => marker.original === item);
+                        return (
+                          <div key={item._id || JSON.stringify(item)}>
+                            {item.pageWide && <p className="mb-2 text-xs text-muted-foreground">Page-wide finding</p>}
+                            {markerIndex >= 0 && (
+                              <Button
+                                size="sm"
+                                variant="link"
+                                className="px-0 print:hidden"
+                                onClick={() => focusMarker.current?.(markerIndex, true)}
+                              >
+                                Show marker {markerIndex + 1}
+                              </Button>
+                            )}
+                            <InsightCard
+                              title={item.title || 'Design issue'}
+                              explanation={
+                                item.description ||
+                                item.explanation ||
+                                item.whyItMatters ||
+                                'No additional explanation was provided.'
+                              }
+                              recommendation={
+                                item.recommendation ||
+                                'Review this part of the design and consider improving it.'
+                              }
+                              severity={item.severity || 'medium'}
+                              delay={index * 0.05}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
@@ -856,21 +727,13 @@ function RealResultsPage({ analysis, navigate }) {
 ========================================================= */
 
 function DemoResultsPage({ demo, navigate }) {
-  const websiteName =
-    demo?.websiteName || 'Demo Website';
+  const websiteName = demo?.websiteName || 'Demo Website';
 
-  const url =
-    demo?.url || 'portfolio.studio';
+  const date = demo?.date || new Date().toISOString();
 
-  const date =
-    demo?.date || new Date().toISOString();
+  const overallScore = Number(demo?.overallScore) || 0;
 
-  const overallScore =
-    Number(demo?.overallScore) || 0;
-
-  const categories = Array.isArray(demo?.categories)
-    ? demo.categories
-    : [];
+  const categories = Array.isArray(demo?.categories) ? demo.categories : [];
 
   const insights = demo?.insights || {};
 
@@ -880,11 +743,7 @@ function DemoResultsPage({ demo, navigate }) {
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div className="flex min-w-0 items-start gap-3">
           <Link to="/analyze">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Back to analyze"
-            >
+            <Button variant="outline" size="icon" aria-label="Back to analyze">
               <ArrowLeft className="h-4.5 w-4.5" />
             </Button>
           </Link>
@@ -894,9 +753,7 @@ function DemoResultsPage({ demo, navigate }) {
               Demo Report
             </div>
 
-            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
-              {websiteName}
-            </h1>
+            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{websiteName}</h1>
 
             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
@@ -907,11 +764,7 @@ function DemoResultsPage({ demo, navigate }) {
           </div>
         </div>
 
-        <Button
-          variant="gradient"
-          size="sm"
-          onClick={() => navigate('/analyze')}
-        >
+        <Button variant="gradient" size="sm" onClick={() => navigate('/analyze')}>
           <RotateCcw className="h-3.5 w-3.5" />
           Run Your Own Analysis
         </Button>
@@ -921,19 +774,12 @@ function DemoResultsPage({ demo, navigate }) {
         {/* Demo Screenshot */}
         <section>
           <div className="mb-3">
-            <p className="text-sm font-semibold text-foreground">
-              Screenshot Preview
-            </p>
+            <p className="text-sm font-semibold text-foreground">Screenshot Preview</p>
 
-            <p className="mt-1 text-xs text-muted-foreground">
-              Example DesignLens analysis.
-            </p>
+            <p className="mt-1 text-xs text-muted-foreground">Example DesignLens analysis.</p>
           </div>
 
-          <WebsitePreview
-            showMarkers
-            className="w-full"
-          />
+          <WebsitePreview showMarkers className="w-full" />
         </section>
 
         {/* Demo Score + Categories */}
@@ -953,37 +799,23 @@ function DemoResultsPage({ demo, navigate }) {
             className="flex min-h-[300px] items-center justify-center rounded-2xl border border-border bg-card p-6"
           >
             <div className="flex flex-col items-center text-center">
-              <p className="mb-4 text-sm font-medium text-muted-foreground">
-                Overall Score
-              </p>
+              <p className="mb-4 text-sm font-medium text-muted-foreground">Overall Score</p>
 
-              <ScoreRing
-                score={overallScore}
-                size={150}
-                strokeWidth={12}
-              />
+              <ScoreRing score={overallScore} size={150} strokeWidth={12} />
 
               <div className="mt-5 flex items-center gap-2">
-                <Badge variant="success">
-                  Good
-                </Badge>
+                <Badge variant="success">Good</Badge>
 
-                <span className="text-xs text-muted-foreground">
-                  Demo analysis
-                </span>
+                <span className="text-xs text-muted-foreground">Demo analysis</span>
               </div>
             </div>
           </motion.div>
 
           <div className="lg:col-span-2">
             <div className="mb-3">
-              <h2 className="text-sm font-semibold text-foreground">
-                Category Scores
-              </h2>
+              <h2 className="text-sm font-semibold text-foreground">Category Scores</h2>
 
-              <p className="mt-1 text-xs text-muted-foreground">
-                Example breakdown of the audit.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">Example breakdown of the audit.</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1003,80 +835,50 @@ function DemoResultsPage({ demo, navigate }) {
         {/* Demo Findings */}
         <section>
           <div className="mb-4">
-            <h2 className="text-lg font-semibold text-foreground">
-              AI Findings
-            </h2>
+            <h2 className="text-lg font-semibold text-foreground">AI Findings</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">
-              Example findings from a DesignLens audit.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Example findings from a DesignLens audit.</p>
           </div>
 
           <div className="space-y-6">
-            {Object.entries(demoSectionConfig).map(
-              ([key, config]) => {
-                const items = Array.isArray(
-                  insights[key]
-                )
-                  ? insights[key]
-                  : [];
+            {Object.entries(demoSectionConfig).map(([key, config]) => {
+              const items = Array.isArray(insights[key]) ? insights[key] : [];
 
-                if (items.length === 0) {
-                  return null;
-                }
-
-                const Icon = config.icon;
-
-                return (
-                  <div key={key}>
-                    <div className="mb-3 flex items-center gap-2.5">
-                      <div
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg ${config.bg}`}
-                      >
-                        <Icon
-                          className={`h-4.5 w-4.5 ${config.color}`}
-                          size={18}
-                        />
-                      </div>
-
-                      <h3 className="text-base font-semibold text-foreground">
-                        {config.title}
-                      </h3>
-
-                      <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                        {items.length}
-                      </span>
-                    </div>
-
-                    <div className="grid gap-3">
-                      {items.map((item, index) => (
-                        <InsightCard
-                          key={`${key}-${item.title || index}`}
-                          title={
-                            item.title ||
-                            'Design insight'
-                          }
-                          explanation={
-                            item.explanation ||
-                            item.description ||
-                            ''
-                          }
-                          recommendation={
-                            item.recommendation ||
-                            ''
-                          }
-                          severity={
-                            item.severity ||
-                            getDemoSeverity(key)
-                          }
-                          delay={index * 0.05}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
+              if (items.length === 0) {
+                return null;
               }
-            )}
+
+              const Icon = config.icon;
+
+              return (
+                <div key={key}>
+                  <div className="mb-3 flex items-center gap-2.5">
+                    <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${config.bg}`}>
+                      <Icon className={`h-4.5 w-4.5 ${config.color}`} size={18} />
+                    </div>
+
+                    <h3 className="text-base font-semibold text-foreground">{config.title}</h3>
+
+                    <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                      {items.length}
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3">
+                    {items.map((item, index) => (
+                      <InsightCard
+                        key={`${key}-${item.title || index}`}
+                        title={item.title || 'Design insight'}
+                        explanation={item.explanation || item.description || ''}
+                        recommendation={item.recommendation || ''}
+                        severity={item.severity || getDemoSeverity(key)}
+                        delay={index * 0.05}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>

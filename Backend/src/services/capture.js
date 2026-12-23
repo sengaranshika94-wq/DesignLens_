@@ -1,0 +1,320 @@
+const { chromium } = require("playwright")
+const { existsSync } = require("node:fs")
+const { createReader, publicURL, CaptureError } = require("./publicPage")
+const { failure } = require("../config/log")
+
+const sharp = require("sharp")
+const mobileAgent =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 DesignLens/1.0"
+const viewports = {
+    desktop: { width: 1440, height: 900 },
+    mobile: { width: 390, height: 844 },
+}
+const maxHeight = 7200
+let busy = false
+
+// Runs in the page. Store only short, visible labels and normalized rectangles.
+function measure({ width, height }) {
+    const elements = []
+    const selector =
+        "h1,h2,h3,h4,p,button,a,input,select,textarea,img,label,nav,footer,[role=button],li,pre,small,time,blockquote,dialog,[role=dialog]"
+    const nodes = new Set(document.querySelectorAll(selector))
+    const overlays = new Set()
+    // Floating panels may live in custom elements with their own shadow tree.
+    for (const node of document.querySelectorAll("body *")) {
+        if (node.shadowRoot) {
+            for (const child of node.shadowRoot.querySelectorAll(selector + ",div,section")) {
+                if (child.matches(selector)) nodes.add(child)
+                if (getComputedStyle(child).position === "fixed") overlays.add(child)
+            }
+        }
+        if (getComputedStyle(node).position === "fixed" || node.matches("dialog,[role=dialog]")) {
+            overlays.add(node)
+        }
+    }
+    for (const node of new Set([...overlays, ...nodes])) {
+        if (elements.length >= 2400) break
+        if (node.matches("li") && node.querySelector("a,button")) continue
+        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+        let r = node.getBoundingClientRect()
+        const style = getComputedStyle(node)
+        if (
+            r.width < 8 ||
+            r.height < 8 ||
+            r.top < 0 ||
+            r.bottom > height ||
+            r.left < 0 ||
+            r.right > width ||
+            style.visibility !== "visible" ||
+            style.opacity === "0"
+        )
+            continue
+        // A full-width text link can paint just a few words at the far edge.
+        // Measure the text run for plain labels, but keep the box for styled buttons.
+        if (
+            node.matches("a,small,time,label,p,h1,h2,h3,h4") &&
+            !overlays.has(node) &&
+            node.childElementCount === 0 &&
+            node.textContent.trim() &&
+            style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+            style.backgroundImage === "none" &&
+            !parseFloat(style.borderTopWidth) &&
+            !parseFloat(style.paddingLeft) &&
+            !node.matches("[role=button]")
+        ) {
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const textRect = range.getBoundingClientRect()
+            if (
+                textRect.width >= 8 &&
+                textRect.height >= 8 &&
+                textRect.width < r.width * 0.85 &&
+                textRect.left >= 0 &&
+                textRect.right <= width &&
+                textRect.top >= 0 &&
+                textRect.bottom <= height
+            ) {
+                r = textRect
+            }
+        }
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        const overlay = overlays.has(node) && r.width >= 150 && r.height >= 55 && r.height < 880
+        if (!overlay && !nodes.has(node)) continue
+        if (y < innerHeight) {
+            const hit = document.elementFromPoint(x, y)
+            const host = node.getRootNode().host
+            if (hit && !node.contains(hit) && hit !== host && !hit.contains(node)) continue
+        }
+        // Some forms place a plain text caption immediately before the field.
+        let caption = ""
+        if (node.matches("input,textarea,select")) {
+            const previous = node.previousSibling
+            if (previous?.nodeType === Node.TEXT_NODE && /:\s*$/.test(previous.textContent)) {
+                const range = document.createRange()
+                range.selectNodeContents(previous)
+                const box = range.getBoundingClientRect()
+                const beside =
+                    box.right <= r.left + 2 &&
+                    r.left - box.right < 40 &&
+                    box.bottom >= r.top &&
+                    box.top <= r.bottom
+                const above =
+                    box.bottom <= r.top + 3 &&
+                    r.top - box.bottom < 32 &&
+                    box.right >= r.left &&
+                    box.left <= r.right
+                if (box.width > 0 && box.height > 0 && (beside || above)) {
+                    caption = previous.textContent.trim().slice(-64)
+                }
+            }
+        }
+        // biome-ignore lint/performance/useDomNodeTextContent: measure rendered text only.
+        const visibleText = node.innerText
+        const label = (
+            visibleText ||
+            caption ||
+            // biome-ignore lint/performance/useDomNodeTextContent: measure rendered text only.
+            node.shadowRoot?.querySelector("p,button,h2")?.innerText ||
+            node.getAttribute("alt") ||
+            node.getAttribute("aria-label") ||
+            node.getAttribute("placeholder") ||
+            ""
+        )
+            .trim()
+            .replace(/\s+/g, " ")
+            .slice(0, 72)
+        if (!overlay && !label && !node.matches("img,input,textarea,select")) continue
+        elements.push({
+            tag: overlay ? "overlay" : node.localName,
+            label,
+            hasCaption: Boolean(caption),
+            x: (x / width) * 100,
+            y: (y / height) * 100,
+            w: (r.width / width) * 100,
+            h: (r.height / height) * 100,
+        })
+    }
+    return elements
+}
+
+function spreadElements(elements) {
+    if (elements.length <= 180) return elements
+    // Retain controls and structural landmarks, sample repeated links across the whole page.
+    const primary = elements.filter((e) => !["a", "li", "time", "small"].includes(e.tag))
+    const secondary = elements.filter((e) => ["a", "li", "time", "small"].includes(e.tag))
+    const sample = (list, count) =>
+        Array.from(
+            { length: count },
+            (_, i) => list[Math.round((i * (list.length - 1)) / Math.max(1, count - 1))],
+        )
+    const keep = Math.min(primary.length, Math.max(120, 180 - secondary.length))
+    return [...sample(primary, keep), ...sample(secondary, 180 - keep)]
+}
+
+function cleanElements(raw) {
+    if (!Array.isArray(raw)) return []
+    return spreadElements(
+        raw.filter(
+            (e) =>
+                e &&
+                typeof e.label === "string" &&
+                typeof e.tag === "string" &&
+                [e.x, e.y, e.w, e.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 100),
+        ),
+    ).map(({ tag, label, hasCaption, x, y, w, h }, i) => ({
+        id: i + 1,
+        tag: tag.slice(0, 16),
+        label: label.slice(0, 72),
+        ...(hasCaption === true ? { hasCaption: true } : {}),
+        x: +x.toFixed(2),
+        y: +y.toFixed(2),
+        w: +w.toFixed(2),
+        h: +h.toFixed(2),
+    }))
+}
+
+async function render(input, signal, device) {
+    const mobile = device === "mobile"
+    const viewport = viewports[device]
+    const read = createReader(signal, mobile ? mobileAgent : undefined)
+    const { url, response } = await read(input, "text/html,application/xhtml+xml")
+    if (
+        response.status !== 200 ||
+        !/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers["content-type"])
+    ) {
+        throw new CaptureError(
+            "The website did not return a public HTML page. Try a screenshot instead.",
+            422,
+        )
+    }
+    signal.throwIfAborted()
+    const browser = await chromium.launch({
+        headless: true,
+        chromiumSandbox: true,
+        timeout: 12000,
+        channel:
+            process.env.CAPTURE_BROWSER ||
+            (process.platform === "win32" && !existsSync(chromium.executablePath()) ? "chrome" : undefined),
+        proxy: { server: "http://127.0.0.1:1" },
+        args: [
+            "--disable-quic",
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            "--disable-background-networking",
+        ],
+    })
+    const close = () => browser.close().catch(() => {})
+    signal.addEventListener("abort", close, { once: true })
+    try {
+        signal.throwIfAborted()
+        const context = await browser.newContext({
+            viewport,
+            ...(mobile ? { isMobile: true, hasTouch: true, userAgent: mobileAgent } : {}),
+            serviceWorkers: "block",
+            acceptDownloads: false,
+            reducedMotion: "reduce",
+            deviceScaleFactor: 1,
+        })
+        const page = await context.newPage()
+        context.on("page", (popup) => {
+            if (popup !== page) popup.close().catch(() => {})
+        })
+        await context.routeWebSocket(/.*/, (socket) => socket.close())
+        let initial = true
+        await context.route("**/*", async (route) => {
+            const request = route.request()
+            try {
+                if (initial && request.isNavigationRequest()) {
+                    initial = false
+                    return await route.fulfill(response)
+                }
+                if (
+                    request.method() !== "GET" ||
+                    request.isNavigationRequest() ||
+                    !["stylesheet", "image", "font", "script", "fetch", "xhr"].includes(
+                        request.resourceType(),
+                    )
+                ) {
+                    return await route.abort()
+                }
+                const asset = await read(request.url(), request.headers().accept)
+                await route.fulfill(asset.response)
+            } catch {
+                await route.abort().catch(() => {})
+            }
+        })
+        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 16000 })
+        await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {})
+        await page.evaluate(async (cap) => {
+            for (let y = 0; y < Math.min(cap, document.documentElement.scrollHeight); y += 800) {
+                window.scrollTo({ top: y, behavior: "instant" })
+                await new Promise((resolve) => setTimeout(resolve, 95))
+            }
+            window.scrollTo({ top: 0, behavior: "instant" })
+        }, maxHeight)
+        await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {})
+        await page
+            .addStyleTag({ content: "* { animation: none !important; transition: none !important }" })
+            .catch(() => {})
+        await page.evaluate(
+            () =>
+                new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        )
+        // A mobile browser can zoom out for pages without a viewport meta tag.
+        // Use that same CSS rectangle for both measurement and image clipping.
+        const { full, visibleWidth, visibleHeight } = await page.evaluate(() => ({
+            full: document.documentElement.scrollHeight,
+            visibleWidth: window.visualViewport.width,
+            visibleHeight: window.visualViewport.height,
+        }))
+        const width = mobile ? Math.max(1, Math.min(1440, Math.round(visibleWidth))) : viewport.width
+        const height = Math.min(
+            maxHeight,
+            Math.ceil(Math.max(mobile ? visibleHeight : viewport.height, full)),
+        )
+        const elements = cleanElements(await page.evaluate(measure, { width, height }))
+        let buffer = await page.screenshot({
+            type: "jpeg",
+            quality: 86,
+            animations: "disabled",
+            fullPage: true,
+            clip: { x: 0, y: 0, width, height },
+            timeout: 7000,
+        })
+        if (mobile && (await sharp(buffer).metadata()).width !== viewport.width) {
+            buffer = await sharp(buffer).resize({ width: viewport.width }).jpeg({ quality: 90 }).toBuffer()
+        }
+        if (buffer.length > 10 * 1024 * 1024) throw new CaptureError("Screenshot exceeds 10 MB.", 422)
+        return { buffer, elements, sourceHost: url.hostname, truncated: full > height }
+    } finally {
+        signal.removeEventListener("abort", close)
+        await close()
+    }
+}
+
+async function captureWebsite(input, device = "desktop") {
+    if (device !== "desktop" && device !== "mobile") throw new CaptureError("Choose desktop or mobile.")
+    publicURL(input)
+    if (busy) throw new CaptureError("Another page is being captured. Please retry shortly.", 429)
+    busy = true
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 42000)
+    try {
+        return await render(input, controller.signal, device)
+    } catch (error) {
+        if (error instanceof CaptureError) throw error
+        failure("capture_failed", error)
+        throw new CaptureError(
+            controller.signal.aborted
+                ? "Capture timed out. Try a screenshot."
+                : "Could not render this site. Check the URL or upload a screenshot.",
+            422,
+        )
+    } finally {
+        clearTimeout(timer)
+        controller.abort()
+        busy = false
+    }
+}
+
+module.exports = { captureWebsite, cleanElements }

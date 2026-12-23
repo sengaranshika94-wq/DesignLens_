@@ -133,3 +133,21 @@
     background: hsl(var(--muted-foreground) / 0.5);
   }
 }
+
+@media print {
+  .dashboard-shell, .dashboard-shell > div, .dashboard-shell main {
+    display: block;
+    overflow: visible;
+    min-height: 0;
+  }
+  .dashboard-shell aside, .dashboard-shell header {
+    display: none;
+  }
+  main h2, main h3, main h4 {
+    break-after: avoid;
+  }
+  main img {
+    max-height: 80vh;
+    object-fit: contain;
+  }
+}

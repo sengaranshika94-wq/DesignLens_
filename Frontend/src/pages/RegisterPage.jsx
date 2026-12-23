@@ -38,7 +38,7 @@ export default function RegisterPage() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [agreeTerms, setAgreeTerms] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -81,7 +81,7 @@ export default function RegisterPage() {
     Boolean(formData.email.trim()) &&
     isPasswordValid &&
     passwordsMatch &&
-    agreeTerms;
+    acknowledged;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -117,9 +117,9 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!agreeTerms) {
+    if (!acknowledged) {
       setError(
-        'Please agree to the Terms of Service and Privacy Policy.'
+        'Please review and acknowledge the upload and privacy notice.'
       );
       return;
     }
@@ -139,7 +139,6 @@ export default function RegisterPage() {
         },
       });
     } catch (err) {
-      console.error('REGISTER ERROR:', err);
 
       setError(
         err.response?.data?.message ||
@@ -489,42 +488,29 @@ export default function RegisterPage() {
                     )}
                   </div>
 
-                  {/* Terms */}
+                  <details className="rounded-lg border border-border p-3 text-xs leading-5 text-muted-foreground">
+                    <summary className="cursor-pointer font-medium text-primary">Upload and privacy notice</summary>
+                    <p className="mt-2">
+                      Only upload screenshots you have permission to share. Remove personal or confidential
+                      information first. DesignLens stores screenshots on ImageKit and sends them to Google Gemini
+                      for analysis. Reports and account details are saved in our database.
+                    </p>
+                    <p className="mt-2">
+                      Anyone with a public report link can view the report and its screenshot. Revoking the
+                      link does not erase downloaded copies or direct image links. You can delete your designs
+                      from History.
+                    </p>
+                  </details>
                   <label className="flex cursor-pointer items-start gap-3">
                     <input
                       type="checkbox"
-                      checked={agreeTerms}
-                      onChange={(e) =>
-                        setAgreeTerms(
-                          e.target.checked
-                        )
-                      }
+                      checked={acknowledged}
+                      onChange={e => setAcknowledged(e.target.checked)}
                       disabled={loading}
-                      className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-input bg-background accent-primary disabled:cursor-not-allowed"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                     />
-
                     <span className="text-xs leading-5 text-muted-foreground">
-                      I agree to the{' '}
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          e.preventDefault()
-                        }
-                        className="font-medium text-primary"
-                      >
-                        Terms of Service
-                      </button>{' '}
-                      and{' '}
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          e.preventDefault()
-                        }
-                        className="font-medium text-primary"
-                      >
-                        Privacy Policy
-                      </button>
-                      .
+                      I understand the upload and privacy notice.
                     </span>
                   </label>
 

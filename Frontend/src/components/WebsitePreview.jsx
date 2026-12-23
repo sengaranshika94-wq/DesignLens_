@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 export default function WebsitePreview({
-  imageUrl = null,
   showMarkers = false,
   className,
   markers = defaultMarkers,
@@ -57,9 +56,7 @@ export default function WebsitePreview({
             <span className="h-2 w-2 rounded-full bg-green-400" />
 
             <span className="truncate font-mono">
-              {imageUrl
-                ? 'uploaded-design'
-                : 'portfolio.studio'}
+              portfolio.studio
             </span>
           </div>
         </div>
@@ -67,15 +64,7 @@ export default function WebsitePreview({
 
       {/* Screenshot */}
       <div className="relative bg-background">
-        {imageUrl ? (
-          <RealScreenshot
-            imageUrl={imageUrl}
-            showMarkers={showMarkers && scanComplete}
-            markers={safeMarkers}
-          />
-        ) : (
-          <FakeWebsite />
-        )}
+        <FakeWebsite />
 
         {/* Scan line */}
         {showMarkers && !scanComplete && (
@@ -87,10 +76,10 @@ export default function WebsitePreview({
         )}
 
         {/* Demo markers */}
-        {!imageUrl && showMarkers && scanComplete && (
+        {showMarkers && scanComplete && (
           <div className="pointer-events-none absolute inset-0">
             <AnimatePresence>
-              {safeDemoMarkers.map((marker, index) => {
+              {safeMarkers.map((marker, index) => {
                 const x = clamp(
                   Number(marker.position.x),
                   2,
@@ -111,109 +100,7 @@ export default function WebsitePreview({
 
                 return (
                   <motion.div
-                    key={`${marker.label}-${index}`}
-                    initial={{
-                      opacity: 0,
-                      scale: 0.7,
-                    }}
-                    animate={{
-                      opacity: 1,
-                      scale: 1,
-                    }}
-                    transition={{
-                      delay: index * 0.15,
-                      type: 'spring',
-                      stiffness: 300,
-                      damping: 20,
-                    }}
-                    className="absolute"
-                    style={{
-                      left: `${x}%`,
-                      top: `${y}%`,
-                    }}
-                  >
-                    {/* Marker dot */}
-                    <div
-                      className="h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-background shadow-lg"
-                      style={{
-                        borderColor: color,
-                        boxShadow: `0 0 0 5px ${color}30`,
-                      }}
-                    />
-
-                    {/* Marker label */}
-                    <div
-                      className={cn(
-                        'absolute z-20 w-max max-w-[190px]',
-                        'rounded-lg border px-2.5 py-1.5',
-                        'text-[10px] font-medium leading-4',
-                        'shadow-lg backdrop-blur-md',
-                        'break-words whitespace-normal',
-                        getLabelClasses(
-                          placement.horizontal,
-                          placement.vertical
-                        )
-                      )}
-                      style={{
-                        background: `${color}22`,
-                        borderColor: `${color}66`,
-                        color,
-                      }}
-                    >
-                      {marker.label}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-
-function RealScreenshot({
-  imageUrl,
-  showMarkers = false,
-  markers = [],
-}) {
-  return (
-    <div className="flex max-h-[760px] justify-center overflow-auto bg-secondary/20 p-2 sm:p-4">
-      <div className="relative inline-block h-fit max-w-full">
-        <img
-          src={imageUrl}
-          alt="Uploaded website design"
-          className="block h-auto max-h-[720px] max-w-full object-contain"
-        />
-
-        {/* Real marker layer */}
-        {showMarkers && markers.length > 0 && (
-          <div className="pointer-events-none absolute inset-0">
-            <AnimatePresence>
-              {markers.map((marker, index) => {
-                const x = clamp(
-                  Number(marker.position.x),
-                  2,
-                  98
-                );
-
-                const y = clamp(
-                  Number(marker.position.y),
-                  2,
-                  98
-                );
-
-                const color =
-                  marker.color ||
-                  getSeverityColor(marker.severity);
-
-                const placement = getLabelPlacement(x, y);
-
-                return (
-                  <motion.div
-                    key={`${marker.label}-${index}`}
+                    key={`${marker.label}-${marker.position.x}-${marker.position.y}`}
                     initial={{
                       opacity: 0,
                       scale: 0.7,
@@ -482,7 +369,7 @@ const defaultMarkers = [
 ];
 
 
-const safeDemoMarkers = defaultMarkers;
+
 
 
 function FakeWebsite() {

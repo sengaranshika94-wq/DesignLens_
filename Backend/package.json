@@ -2,10 +2,18 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "npx nodemon server.js"
+    "lint": "biome lint --diagnostic-level=warn --error-on-warnings src test scripts server.js",
+    "format": "biome format --write src test scripts server.js",
+    "test": "node --test",
+    "test:live": "node scripts/live-check.js --live",
+    "install:browser": "playwright install chromium",
+    "start": "node server.js",
+    "dev": "node --watch server.js"
   },
   "keywords": [],
   "author": "",
@@ -14,15 +22,21 @@
   "dependencies": {
     "@google/genai": "^2.19.0",
     "@imagekit/nodejs": "^7.11.0",
-    "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "ioredis": "^6.0.0",
+    "express-rate-limit": "^8.7.6",
+    "ipaddr.js": "^2.5.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.9.4",
-    "multer": "^2.3.0"
+    "multer": "^2.3.0",
+    "playwright": "^1.66.1",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "mingo": "^7.2.8"
   }
 }

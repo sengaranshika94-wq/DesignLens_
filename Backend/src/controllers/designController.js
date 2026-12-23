@@ -1,95 +1,158 @@
-const designModel = require('../models/designModel')
-const imagekit = require('../config/imagekit')
+const { failure } = require("../config/log")
+const designModel = require("../models/designModel")
+const imagekit = require("../config/imagekit")
 
-async function createDesign(req, res) {
+const analysisModel = require("../models/analysisModel")
+const { randomUUID } = require("node:crypto")
+
+const { captureWebsite } = require("../services/capture")
+const { CaptureError } = require("../services/publicPage")
+
+async function captureDesign(req, res) {
+    const { url, title = "", device = "desktop", captureGroup } = req.body || {}
+    if (captureGroup !== undefined && (typeof captureGroup !== "string" ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(captureGroup))) {
+        return res.status(400).json({ message: "Invalid capture group." })
+    }
+    if (typeof title !== "string" || title.trim().length > 80) {
+        return res.status(400).json({ message: "Design name must be 80 characters or less." })
+    }
     try {
-        console.log("1. Controller reached")
-        console.log("2. File received:", req.file.originalname)
-
-        console.log("3. Starting ImageKit upload")
-
-        const uploadResponse = await imagekit.files.upload({
-             file: req.file.buffer.toString("base64"),
-            fileName: req.file.originalname
+        const { buffer, elements, sourceHost, truncated } = await captureWebsite(url, device)
+        return saveDesign(req, res, buffer, "jpeg", title.trim() || sourceHost.slice(0, 80), {
+            sourceHost,
+            device,
+            captureGroup,
+            truncated,
+            captureElements: elements,
         })
+    } catch (err) {
+        if (err instanceof CaptureError) return res.status(err.status).json({ message: err.message })
+        throw err
+    }
+}
 
-        console.log("4. ImageKit upload completed")
+function createDesign(req, res) {
+    return saveDesign(req, res, req.file.buffer, req.file.extension, req.body.title.trim())
+}
+
+async function saveDesign(req, res, buffer, extension, title, capture = {}) {
+    let upload
+    try {
+        upload = await imagekit.files.upload({
+            file: buffer.toString("base64"),
+            fileName: randomUUID() + "." + extension,
+        })
+        if (!upload.fileId || !upload.url) throw new Error("Incomplete ImageKit response")
 
         const design = await designModel.create({
             user: req.user.id,
-            title: req.body.title,
-            screenshotUrl: uploadResponse.url
+            title,
+            ...capture,
+            screenshotUrl: upload.url,
+            imagekitFileId: upload.fileId,
         })
-
-        return res.status(201).json({
-            message: "Design created successfully",
-            design
-        })
-
+        const result = design.toObject()
+        delete result.imagekitFileId
+        delete result.captureElements
+        delete result.captureGroup
+        return res.status(201).json({ message: "Design created successfully", design: result })
     } catch (err) {
-        console.error("UPLOAD ERROR:", err)
+        if (upload?.fileId) {
+            await imagekit.files
+                .delete(upload.fileId)
+                .catch((error) => failure("upload_rollback_failed", error))
+        }
+        failure("upload_failed", err)
+        return res.status(500).json({ message: "Failed to upload design" })
+    }
+}
 
+async function getDesigns(req, res) {
+    try {
+        const designs = await designModel
+            .find({
+                user: req.user.id,
+            })
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(req.paging.skip)
+            .limit(req.paging.limit)
+        return res.status(200).json({
+            message: "Designs fetched successfully",
+            designs,
+        })
+    } catch (err) {
+        failure("get_designs_error", err)
         return res.status(500).json({
-            message: "Failed to upload design"
+            message: "Failed to fetch designs",
         })
     }
 }
 
-async function getDesigns(req,res){
-    try{
-        const designs = await designModel.find({
-        user:req.user.id
-    })
-    return res.status(200).json({
-        message:"Designs fetched successfully",
-        designs
-    })
-    }catch(err){
-        console.log("GET DESIGNS ERROR",err);
-        return res.status(500).json({
-            message:"Failed to fetch designs"
-        })
-    }
-}
-
-async function getDesign(req,res){
-
-    const id= req.params.id
-    const design = await designModel.findOne({
-        _id:id,             //checks requested design id
-        user:req.user.id    //checks logged-in user id
-    })
-
-     if (!design) {
-        return res.status(404).json({
-            message: "Design not found"
-        })
-    }
-
-    return res.status(200).json({
-        message:"Design fetched successfully",
-        design
-    })
-}
-
-async function deleteDesign(req,res){
+async function getDesign(req, res) {
     const id = req.params.id
-    const result= await designModel.deleteOne({ 
-        _id:id,
-        user:req.user.id
+    const design = await designModel.findOne({
+        _id: id, //checks requested design id
+        user: req.user.id, //checks logged-in user id
     })
-    if (result.deletedCount === 0) {
-            return res.status(404).json({
-            message: "Design not found"
+
+    if (!design) {
+        return res.status(404).json({
+            message: "Design not found",
         })
     }
+
     return res.status(200).json({
-        message:"Design deleted successfully"
+        message: "Design fetched successfully",
+        design,
     })
 }
 
-module.exports = {createDesign,
-    getDesigns,
-    getDesign,
-    deleteDesign
+// Older designs only stored the original ImageKit URL.
+async function legacyFileId(url) {
+    if (!url) return null
+    const name = decodeURIComponent(new URL(url).pathname.split("/").pop())
+    const files = await imagekit.assets.list({ searchQuery: "name = " + JSON.stringify(name) })
+    const match = files.find((file) => file.url === url)
+    if (!match?.fileId) throw new Error("Cannot verify the original ImageKit file")
+    return match.fileId
 }
+
+async function deleteDesign(req, res) {
+    const owner = { _id: req.params.id, user: req.user.id }
+    try {
+        // Preserve the record and file ID until all cleanup steps succeed.
+        const design = await designModel
+            .findOneAndUpdate(
+                { ...owner, ...designModel.available() },
+                { $set: { status: "deleting" }, $unset: { analysisJob: 1 } },
+                { returnDocument: "after" },
+            )
+            .select("+imagekitFileId")
+        if (!design) {
+            if (await designModel.exists(owner)) {
+                return res.status(409).json({ message: "Wait for the analysis to finish." })
+            }
+            return res.status(404).json({ message: "Design not found" })
+        }
+        const fileId = design.imagekitFileId || (await legacyFileId(design.screenshotUrl))
+        if (fileId) {
+            if (!design.imagekitFileId) {
+                await designModel.updateOne(owner, { $set: { imagekitFileId: fileId } })
+            }
+            try {
+                await imagekit.files.delete(fileId)
+            } catch (err) {
+                if (err.status !== 404) throw err
+            }
+        }
+        await analysisModel.deleteMany({ design: design._id })
+        await designModel.deleteOne({ ...owner, status: "deleting" })
+        return res.json({ message: "Design deleted successfully" })
+    } catch (err) {
+        failure("deletion_failed", err)
+        return res.status(503).json({ message: "Deletion incomplete. Retry deleting this design." })
+    }
+}
+
+module.exports = { captureDesign, createDesign, getDesigns, getDesign, deleteDesign }

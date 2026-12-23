@@ -1,23 +1,34 @@
-import { Navigate } from "react-router-dom"
-import { useAuth } from "@/context/AuthContext"
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
 
 export default function ProtectedRoute({ children }) {
-    const { user, loading } = useAuth()
+  const { user, loading, sessionError, retrySession } = useAuth();
 
-    // While checking the current user, don't redirect yet
-    if (loading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-background">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            </div>
-        )
-    }
+  // While checking the current user, don't redirect yet
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
 
-    // User is not logged in → send them to login
-    if (!user) {
-        return <Navigate to="/login" replace />
-    }
+  if (!user && sessionError) {
+    return (
+      <main className="grid min-h-screen place-content-center gap-4 text-center">
+        <p role="alert">Unable to check your session.</p>
+        <button type="button" className="text-primary" onClick={retrySession}>
+          Try again
+        </button>
+      </main>
+    );
+  }
 
-    // User is logged in → show the requested page
-    return children
+  // User is not logged in → send them to login
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // User is logged in → show the requested page
+  return children;
 }

@@ -33,7 +33,7 @@ const insights = [
 
 export default function ProductPreview() {
   return (
-    <section id="product" className="relative border-b border-border py-20 lg:py-28">
+    <section id="product" className="relative overflow-hidden border-b border-border py-20 lg:py-28">
       {/* Background glow */}
       <div className="absolute left-1/2 top-1/2 h-[400px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/5 blur-3xl" />
 
@@ -59,7 +59,7 @@ export default function ProductPreview() {
           </motion.p>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Left — screenshot with markers */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
@@ -137,7 +137,7 @@ export default function ProductPreview() {
               <div className="space-y-3">
                 {insights.map((insight, i) => (
                   <motion.div
-                    key={i}
+                    key={insight.text}
                     initial={{ opacity: 0, x: -10 }}
                     whileInView={{ opacity: 1, x: 0 }}
                     viewport={{ once: true }}

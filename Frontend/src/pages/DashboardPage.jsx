@@ -1,3 +1,4 @@
+import { designTitle } from '@/lib/designTitle';
 import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -17,7 +18,7 @@ import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 
-import { getUserAnalyses } from '@/services/analysisService';
+import { getDashboard } from '@/services/analysisService';
 import { getScoreColor, formatDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 
@@ -29,6 +30,7 @@ const statIcons = {
 };
 
 export default function DashboardPage() {
+  const [stats, setStats] = useState({});
   const [analyses, setAnalyses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,18 +42,15 @@ export default function DashboardPage() {
       try {
         setError('');
 
-        const data = await getUserAnalyses();
+        const data = await getDashboard();
 
+        setStats(data);
         setAnalyses(
           Array.isArray(data?.analyses)
             ? data.analyses
             : []
         );
       } catch (error) {
-        console.error(
-          'Failed to fetch analyses:',
-          error
-        );
 
         setError(
           error.response?.data?.message ||
@@ -66,7 +65,7 @@ export default function DashboardPage() {
   }, []);
 
   /*
-   * Most recent 5 analyses.
+   * Most recent 6 analyses.
    * Backend already sorts by createdAt, but we sort here too
    * so the dashboard remains correct even if that changes later.
    */
@@ -81,7 +80,7 @@ export default function DashboardPage() {
   }, [analyses]);
 
   /*
-   * Last 6 analyses for the score trend.
+   * Last 7 analyses for the score trend.
    * Sorted oldest → newest so the chart reads left to right.
    */
   const scoreTrend = useMemo(() => {
@@ -100,37 +99,7 @@ export default function DashboardPage() {
       .slice(-7);
   }, [analyses]);
 
-  /*
-   * Total number of completed analysis documents.
-   */
-  const totalAnalyses = analyses.length;
-
-  /*
-   * Average score across all analyses.
-   */
-  const averageScore =
-    totalAnalyses > 0
-      ? Math.round(
-          analyses.reduce(
-            (total, analysis) =>
-              total +
-              (Number(analysis.overallScore) || 0),
-            0
-          ) / totalAnalyses
-        )
-      : 0;
-
-  /*
-   * Total number of issues returned by the AI.
-   */
-  const totalIssues = analyses.reduce(
-    (total, analysis) =>
-      total +
-      (Array.isArray(analysis.issues)
-        ? analysis.issues.length
-        : 0),
-    0
-  );
+  const { total: totalAnalyses = 0, averageScore = 0, totalIssues = 0 } = stats;
 
   /*
    * Compare latest analysis score with previous analysis score.
@@ -173,7 +142,7 @@ export default function DashboardPage() {
    */
   const dashboardStatsData = [
     {
-      label: 'Websites Analyzed',
+      label: 'Completed Analyses',
       value: totalAnalyses,
       icon: 'Globe',
       accent: 'primary',
@@ -348,7 +317,7 @@ export default function DashboardPage() {
                 </h3>
 
                 <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                  Upload your first website screenshot to
+                  Enter a website URL or upload a screenshot to
                   get an AI-powered design audit.
                 </p>
 
@@ -400,12 +369,7 @@ export default function DashboardPage() {
                               item.overallScore
                             ) || 0;
 
-                          const issueCount =
-                            Array.isArray(
-                              item.issues
-                            )
-                              ? item.issues.length
-                              : 0;
+                          const issueCount = item.issueCount || 0;
 
                           return (
                             <motion.tr
@@ -424,9 +388,7 @@ export default function DashboardPage() {
                             >
                               <td className="max-w-[280px] px-5 py-3.5">
                                 <div className="truncate font-medium text-foreground">
-                                  {item.design
-                                    ?.title ||
-                                    'Untitled Design'}
+                                  {designTitle(item.design)}
                                 </div>
 
                                 <div className="mt-0.5 text-xs text-muted-foreground">
@@ -492,10 +454,7 @@ export default function DashboardPage() {
                           item.overallScore
                         ) || 0;
 
-                      const issueCount =
-                        Array.isArray(item.issues)
-                          ? item.issues.length
-                          : 0;
+                      const issueCount = item.issueCount || 0;
 
                       return (
                         <motion.div
@@ -515,9 +474,7 @@ export default function DashboardPage() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="truncate font-medium text-foreground">
-                                {item.design
-                                  ?.title ||
-                                  'Untitled Design'}
+                                {designTitle(item.design)}
                               </div>
 
                               <div className="mt-1 text-xs text-muted-foreground">
@@ -591,7 +548,7 @@ export default function DashboardPage() {
                 </h3>
 
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  Upload a screenshot and get instant AI
+                  Use a URL or screenshot to get AI
                   feedback on your design.
                 </p>
 

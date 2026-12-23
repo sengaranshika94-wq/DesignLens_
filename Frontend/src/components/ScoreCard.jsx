@@ -12,8 +12,7 @@ export default function ScoreCard({
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay }}
       whileHover={{ y: -3 }}
     >
@@ -42,8 +41,7 @@ export default function ScoreCard({
           <motion.div
             className={cn('h-full rounded-full', getScoreColor(score).replace('text-', 'bg-'))}
             initial={{ width: 0 }}
-            whileInView={{ width: `${score}%` }}
-            viewport={{ once: true }}
+            animate={{ width: `${score}%` }}
             transition={{ duration: 1, delay: delay + 0.2, ease: 'easeOut' }}
           />
         </div>

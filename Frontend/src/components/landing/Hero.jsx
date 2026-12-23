@@ -41,8 +41,7 @@ export default function Hero() {
           </h1>
 
           <p className="mx-auto mt-6 max-w-lg text-balance text-base leading-relaxed text-muted-foreground sm:text-lg lg:mx-0">
-            Upload a screenshot and get an instant AI-powered UX, UI,
-            accessibility and visual design audit.
+            Enter a website URL or upload a screenshot. Select a marker to see what needs attention and how to improve it.
           </p>
 
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row lg:justify-start">
@@ -62,18 +61,18 @@ export default function Hero() {
 
           <div className="mt-10 flex items-center justify-center gap-6 lg:justify-start">
             <div>
-              <div className="text-2xl font-bold text-foreground">12k+</div>
-              <div className="text-xs text-muted-foreground">Designs analyzed</div>
+              <div className="text-2xl font-bold text-foreground">6</div>
+              <div className="text-xs text-muted-foreground">Scored categories</div>
             </div>
             <div className="h-8 w-px bg-border" />
             <div>
-              <div className="text-2xl font-bold text-foreground">98%</div>
-              <div className="text-xs text-muted-foreground">Accuracy rate</div>
+              <div className="text-2xl font-bold text-foreground">10 MB</div>
+              <div className="text-xs text-muted-foreground">Upload limit</div>
             </div>
             <div className="h-8 w-px bg-border" />
             <div>
-              <div className="text-2xl font-bold text-foreground">3s</div>
-              <div className="text-xs text-muted-foreground">Avg analysis</div>
+              <div className="text-2xl font-bold text-foreground">3</div>
+              <div className="text-xs text-muted-foreground">Image formats</div>
             </div>
           </div>
         </motion.div>

@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Bell,
-  Settings,
-  ChevronDown,
-  Check,
-} from 'lucide-react';
+import { Settings, ChevronDown } from 'lucide-react';
 
 import Logo from '@/components/Logo';
 import { useAuth } from '@/context/AuthContext';
@@ -18,21 +13,19 @@ import {
   navItems,
 } from '@/components/layout/DashboardSidebar';
 
-import { ThemeToggle } from '@/components/ThemeToggle';
-
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
-  const [notificationOpen, setNotificationOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
 
   const location = useLocation();
   const navigate = useNavigate();
 
   const accountRef = useRef(null);
-  const notificationRef = useRef(null);
 
-  const { user,logout } = useAuth();
+  const { user, logout } = useAuth();
 
   const currentNav =
     navItems.find((item) => item.to === location.pathname) ||
@@ -40,77 +33,44 @@ export default function DashboardLayout({ children }) {
 
   const username = user?.username || 'User';
 
-  const initials = username
-    .trim()
-    .slice(0, 2)
-    .toUpperCase() || 'U';
+  const initials = username.trim().slice(0, 2).toUpperCase() || 'U';
 
   // Close dropdowns when clicking outside
   useEffect(() => {
     function handleClickOutside(event) {
-      if (
-        accountRef.current &&
-        !accountRef.current.contains(event.target)
-      ) {
+      if (accountRef.current && !accountRef.current.contains(event.target)) {
         setAccountOpen(false);
-      }
-
-      if (
-        notificationRef.current &&
-        !notificationRef.current.contains(event.target)
-      ) {
-        setNotificationOpen(false);
       }
     }
 
-    document.addEventListener(
-      'mousedown',
-      handleClickOutside
-    );
+    document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
-      document.removeEventListener(
-        'mousedown',
-        handleClickOutside
-      );
+      document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
 
-  // Close menus when route changes
-  useEffect(() => {
-    setSidebarOpen(false);
-    setAccountOpen(false);
-    setNotificationOpen(false);
-  }, [location.pathname]);
-
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="dashboard-shell flex min-h-screen bg-background">
       {/* Desktop sidebar */}
       <DashboardSidebarDesktop />
 
       {/* Mobile sidebar */}
-      <DashboardSidebarMobile
-        open={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
+      <DashboardSidebarMobile open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-xl sm:px-6">
           {/* Left */}
           <div className="flex min-w-0 items-center gap-3">
-            <MobileMenuButton
-              onClick={() => setSidebarOpen(true)}
-            />
+            <MobileMenuButton onClick={() => setSidebarOpen(true)} />
 
             <div className="flex items-center lg:hidden">
               <Logo size="sm" to="/dashboard" />
             </div>
 
             <div className="hidden min-w-0 lg:block">
-              <div className="text-xs text-muted-foreground">
-                DesignLens
-              </div>
+              <div className="text-xs text-muted-foreground">DesignLens</div>
 
               <div className="truncate text-sm font-semibold text-foreground">
                 {currentNav?.label || 'Overview'}
@@ -124,100 +84,11 @@ export default function DashboardLayout({ children }) {
 
           {/* Right */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Notifications */}
-            <div
-              ref={notificationRef}
-              className="relative"
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  setNotificationOpen(
-                    (previous) => !previous
-                  )
-                }
-                aria-label="Notifications"
-                aria-expanded={notificationOpen}
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              >
-                <Bell className="h-4 w-4" />
-
-                {/* Keep the indicator subtle */}
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-background" />
-              </button>
-
-              <AnimatePresence>
-                {notificationOpen && (
-                  <motion.div
-                    initial={{
-                      opacity: 0,
-                      y: -5,
-                      scale: 0.98,
-                    }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      scale: 1,
-                    }}
-                    exit={{
-                      opacity: 0,
-                      y: -5,
-                      scale: 0.98,
-                    }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 top-full z-50 mt-2 w-72 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
-                  >
-                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">
-                          Notifications
-                        </p>
-
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Recent DesignLens activity
-                        </p>
-                      </div>
-
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                        1
-                      </span>
-                    </div>
-
-                    <div className="p-2">
-                      <div className="flex items-start gap-3 rounded-lg p-3">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success/10">
-                          <Check className="h-4 w-4 text-success" />
-                        </div>
-
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground">
-                            Your analyses are ready
-                          </p>
-
-                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            Completed analyses will appear in your history.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Theme */}
-            <ThemeToggle />
-
             {/* Account */}
-            <div
-              ref={accountRef}
-              className="relative"
-            >
+            <div ref={accountRef} className="relative">
               <button
                 type="button"
-                onClick={() =>
-                  setAccountOpen((previous) => !previous)
-                }
+                onClick={() => setAccountOpen((previous) => !previous)}
                 aria-expanded={accountOpen}
                 aria-haspopup="menu"
                 className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pl-1 pr-2 transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:gap-2.5 sm:pr-3"
@@ -264,9 +135,7 @@ export default function DashboardLayout({ children }) {
                   >
                     {/* User info */}
                     <div className="border-b border-border px-4 py-3">
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {username}
-                      </p>
+                      <p className="truncate text-sm font-semibold text-foreground">{username}</p>
 
                       <p className="truncate text-xs text-muted-foreground">
                         {user?.email || 'No email available'}
@@ -288,15 +157,27 @@ export default function DashboardLayout({ children }) {
                         Settings
                       </button>
                     </div>
+                    {logoutError && (
+                      <p role="alert" className="p-3 text-sm text-destructive">
+                        {logoutError}
+                      </p>
+                    )}
                     <button
                       type="button"
+                      disabled={loggingOut}
                       onClick={async () => {
-                      await logout();
-                      window.location.href = '/login';
-                    }}
+                        setLoggingOut(true);
+                        setLogoutError('');
+                        try {
+                          await logout();
+                        } catch {
+                          setLogoutError('Sign out failed. Check your connection and try again.');
+                          setLoggingOut(false);
+                        }
+                      }}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
                     >
-                      Logout
+                      {loggingOut ? 'Signing out...' : 'Logout'}
                     </button>
                   </motion.div>
                 )}

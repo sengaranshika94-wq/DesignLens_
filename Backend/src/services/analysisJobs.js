@@ -1,0 +1,148 @@
+const { randomUUID } = require("node:crypto")
+const { Types } = require("mongoose")
+const designs = require("../models/designModel")
+const reports = require("../models/analysisModel")
+const { analyzeDesign } = require("./ai.service")
+const { failure } = require("../config/log")
+
+const delays = [60, 300, 900]
+const clear = { analysisJob: 1, runId: 1, retryAt: 1, retryCount: 1 }
+const projection = "+captureElements +runId +retryCount"
+let unavailableUntil = 0
+
+async function claim(owner) {
+    const job = { ...owner, status: "analyzing", analysisJob: randomUUID() }
+    const design = await designs.findOneAndUpdate(
+        {
+            ...owner,
+            status: { $nin: ["deleting", "queued"] },
+            runId: { $exists: false },
+            ...designs.available(),
+        },
+        {
+            $set: {
+                status: job.status,
+                analysisJob: job.analysisJob,
+                runId: new Types.ObjectId(),
+                retryCount: 0,
+            },
+        },
+        { returnDocument: "after", projection },
+    )
+    return design && execute(design, job, false)
+}
+
+async function complete(job, analysis) {
+    const result = await designs.updateOne(job, { $set: { status: "completed" }, $unset: clear })
+    return result.matchedCount ? { analysis } : { superseded: true }
+}
+
+async function execute(design, job, background) {
+    const count = design.retryCount || 0
+    try {
+        // A restart between report creation and job completion must not run Gemini twice.
+        if (background) {
+            const existing = await reports.findOne({ _id: design.runId, design: design._id })
+            if (existing) return await complete(job, existing)
+        }
+        if (unavailableUntil > Date.now()) {
+            return await queue(job, count, new Date(unavailableUntil))
+        }
+        const response = await fetch(design.screenshotUrl, { signal: AbortSignal.timeout(30000) })
+        if (!response.ok) throw new Error("Failed to download screenshot")
+        const data = await analyzeDesign(
+            Buffer.from(await response.arrayBuffer()),
+            response.headers.get("content-type"),
+            design.captureElements,
+            design.device,
+            background,
+        )
+        unavailableUntil = 0
+        const analysis = await reports.create({
+            _id: design.runId,
+            design: design._id,
+            overallScore: data.overallScore,
+            summary: data.summary,
+            categoryScores: data.categoryScores,
+            strengths: data.strengths,
+            issues: data.issues,
+        })
+        return await complete(job, analysis)
+    } catch (error) {
+        if (error.code === "AI_TEMPORARILY_UNAVAILABLE") {
+            const retrySeconds = Math.max(60, error.retryAfter || 0)
+            unavailableUntil = Math.max(unavailableUntil, Date.now() + retrySeconds * 1000)
+            if (count < delays.length) {
+                return queue(
+                    job,
+                    count + 1,
+                    new Date(Math.max(unavailableUntil, Date.now() + delays[count] * 1000)),
+                )
+            }
+        }
+        // Keep the durable run ID if persistence was interrupted. The stale-job
+        // recovery pass can finish the same report after the database reconnects.
+        if (error.code !== 11000 && !error.name?.startsWith("Mongo")) {
+            await designs.updateOne(job, { $set: { status: "failed" }, $unset: clear })
+        }
+        throw error
+    }
+}
+
+async function queue(job, retryCount, retryAt) {
+    const result = await designs.updateOne(job, {
+        $set: { status: "queued", retryAt, retryCount },
+        $unset: { analysisJob: 1 },
+    })
+    return result.matchedCount ? { queued: true, retryAt } : { superseded: true }
+}
+
+async function runDue() {
+    if (Date.now() < unavailableUntil) return
+    const analysisJob = randomUUID()
+    const design = await designs.findOneAndUpdate(
+        {
+            runId: { $exists: true },
+            $or: [
+                { status: "queued", retryAt: { $lte: new Date() } },
+                { status: "analyzing", updatedAt: { $lt: new Date(Date.now() - 600000) } },
+            ],
+        },
+        { $set: { status: "analyzing", analysisJob }, $unset: { retryAt: 1 } },
+        { sort: { retryAt: 1 }, returnDocument: "after", projection },
+    )
+    if (!design) return
+    return execute(design, { _id: design._id, user: design.user, status: "analyzing", analysisJob }, true)
+}
+
+async function cancel(owner) {
+    const result = await designs.updateOne(
+        { ...owner, status: "queued" },
+        {
+            $set: { status: "pending" },
+            $unset: clear,
+        },
+    )
+    return result.matchedCount > 0
+}
+
+function startWorker() {
+    let current
+    const tick = () => {
+        if (current) return
+        current = runDue()
+            .catch((error) => failure("analysis_recovery_failed", error))
+            .finally(() => {
+                current = null
+            })
+    }
+    const timer = setInterval(tick, 15000)
+    timer.unref()
+    tick()
+    return () => {
+        clearInterval(timer)
+        return current
+    }
+}
+
+module.exports = { claim, runDue, cancel, startWorker }

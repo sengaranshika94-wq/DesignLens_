@@ -1,25 +1,19 @@
+import { designTitle } from '@/lib/designTitle';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Search,
-  ArrowRight,
-  Calendar,
-  AlertCircle,
-  Eye,
-  ScanLine,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
+import { Search, ArrowRight, Calendar, AlertCircle, Eye, ScanLine, SlidersHorizontal, X } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 
-import { getUserAnalyses } from '@/services/analysisService';
+import { deleteDesign } from '@/services/designService';
+import { getUserAnalyses, analyzeDesign, cancelRetry } from '@/services/analysisService';
 import { getScoreColor, formatDate, cn } from '@/lib/utils';
 
+const PAGE_SIZE = 12;
 const categoryFilters = [
   'All',
   'Visual Design',
@@ -31,6 +25,13 @@ const categoryFilters = [
 ];
 
 export default function HistoryPage() {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [updating, setUpdating] = useState(false);
   const [analyses, setAnalyses] = useState([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -39,102 +40,136 @@ export default function HistoryPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setUpdating(true);
     async function fetchHistory() {
       try {
         setError('');
 
-        const data = await getUserAnalyses();
-
+        const data = await getUserAnalyses(
+          {
+            page,
+            limit: PAGE_SIZE,
+            category: categoryFilter,
+            q: search.trim(),
+          },
+          signal,
+        );
+        if (signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setTotal(data.total);
+        const unfinished = (data.unfinished || []).map((design) => ({
+          design,
+          createdAt: design.updatedAt,
+          unfinished: true,
+        }));
         setAnalyses(
-          Array.isArray(data?.analyses)
-            ? data.analyses
-            : []
+          [...unfinished, ...data.analyses].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
         );
       } catch (err) {
-        console.error('Failed to fetch history:', err);
+        if (signal.aborted) return;
 
-        setError(
-          err.response?.data?.message ||
-            'Failed to load your analysis history.'
-        );
+        setError(err.response?.data?.message || 'Failed to load your analysis history.');
       } finally {
-        setLoading(false);
+        if (!signal.aborted) {
+          setLoading(false);
+          setUpdating(false);
+        }
       }
     }
 
-    fetchHistory();
-  }, []);
+    const timer = window.setTimeout(fetchHistory, search ? 250 : 0);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [page, search, categoryFilter, revision]);
+
+  const hasWork = analyses.some(({ unfinished, design }) =>
+    unfinished && ['queued', 'analyzing'].includes(design.status));
+  useEffect(() => {
+    if (!hasWork || updating || busy) return;
+    const timer = window.setTimeout(() => setRevision(n => n + 1), 15000);
+    return () => window.clearTimeout(timer);
+  }, [hasWork, updating, busy]);
+
+  async function runAction(item, remove) {
+    if (
+      remove &&
+      !window.confirm(
+        'Delete "' + item.name + '"? This permanently removes its screenshot, all reports and shared links.',
+      )
+    )
+      return;
+    setBusy({ id: item.id, remove });
+    setActionError('');
+    try {
+      if (remove) {
+        await deleteDesign(item.designId);
+        setRevision((value) => value + 1);
+      } else {
+        if (item.status === 'queued') {
+          await cancelRetry(item.designId);
+          setRevision(n => n + 1);
+          return;
+        }
+        const data = await analyzeDesign(item.designId);
+        if (data.queued) {
+          setPage(1);
+          setCategoryFilter('All');
+          setRevision(n => n + 1);
+          return;
+        }
+        navigate('/results/' + data.analysis._id);
+      }
+    } catch (error) {
+      setActionError(
+        error.response?.data?.message || 'Could not confirm the result. Refresh History before trying again.',
+      );
+      setLoading(true);
+      setRevision((value) => value + 1);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   /*
    * Convert backend analysis objects into a simple shape
    * that is easier for the UI to work with.
    */
-  const normalizedAnalyses = useMemo(() => {
+  const filtered = useMemo(() => {
     return analyses.map((analysis) => ({
-      id: analysis._id,
+      id: analysis._id || analysis.design._id,
+      designId: analysis.design._id,
+      status: analysis.unfinished ? analysis.design.status : 'completed',
 
+      retryAt: analysis.design.retryAt,
+      locked: ['queued', 'analyzing'].includes(analysis.design.status),
       analysisId: analysis._id,
 
-      name:
-        analysis.design?.title ||
-        'Untitled Design',
+      name: designTitle(analysis.design),
 
-      screenshotUrl:
-        analysis.design?.screenshotUrl ||
-        '',
+      screenshotUrl: analysis.design?.screenshotUrl || '',
 
-      score:
-        Number(analysis.overallScore) || 0,
+      score: Number(analysis.overallScore) || 0,
 
-      date:
-        analysis.createdAt || null,
+      date: analysis.createdAt || null,
 
-      issues: Array.isArray(analysis.issues)
-        ? analysis.issues
-        : [],
+      issues: Array.isArray(analysis.issues) ? analysis.issues : [],
 
-      issueCount: Array.isArray(analysis.issues)
-        ? analysis.issues.length
-        : 0,
+      issueCount: analysis.issueCount || 0,
     }));
   }, [analyses]);
 
-  /*
-   * Search + category filtering.
-   */
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return normalizedAnalyses.filter((item) => {
-      const matchesSearch =
-        !query ||
-        item.name
-          .toLowerCase()
-          .includes(query);
-
-      const matchesCategory =
-        categoryFilter === 'All' ||
-        item.issues.some((issue) => {
-          return normalizeCategory(issue.category) ===
-            normalizeCategory(categoryFilter);
-        });
-
-      return (
-        matchesSearch &&
-        matchesCategory
-      );
-    });
-  }, [
-    normalizedAnalyses,
-    search,
-    categoryFilter,
-  ]);
-
-  const hasActiveFilters =
-    search.trim() !== '' ||
-    categoryFilter !== 'All';
+  const hasActiveFilters = search.trim() !== '' || categoryFilter !== 'All';
 
   const clearFilters = () => {
+    setPage(1);
     setSearch('');
     setCategoryFilter('All');
   };
@@ -149,9 +184,7 @@ export default function HistoryPage() {
           <div className="flex flex-col items-center gap-3">
             <div className="h-9 w-9 animate-spin rounded-full border-2 border-primary border-t-transparent" />
 
-            <p className="text-sm text-muted-foreground">
-              Loading your analysis history...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading your analysis history...</p>
           </div>
         </div>
       </DashboardLayout>
@@ -170,19 +203,11 @@ export default function HistoryPage() {
               <AlertCircle className="h-6 w-6 text-destructive" />
             </div>
 
-            <h2 className="text-lg font-semibold text-foreground">
-              Unable to load history
-            </h2>
+            <h2 className="text-lg font-semibold text-foreground">Unable to load history</h2>
 
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {error}
-            </p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{error}</p>
 
-            <Button
-              className="mt-5"
-              variant="gradient"
-              onClick={() => window.location.reload()}
-            >
+            <Button className="mt-5" variant="gradient" onClick={() => window.location.reload()}>
               Try Again
             </Button>
           </Card>
@@ -194,11 +219,7 @@ export default function HistoryPage() {
   return (
     <DashboardLayout>
       {/* Page heading */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-6"
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-primary">
@@ -206,13 +227,10 @@ export default function HistoryPage() {
               Audit History
             </div>
 
-            <h1 className="text-2xl font-bold text-foreground sm:text-3xl">
-              History
-            </h1>
+            <h1 className="text-2xl font-bold text-foreground sm:text-3xl">History</h1>
 
             <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-              Browse your previous design analyses and open
-              any saved report.
+              Browse your previous design analyses and open any saved report.
             </p>
           </div>
 
@@ -225,6 +243,30 @@ export default function HistoryPage() {
         </div>
       </motion.div>
 
+      {actionError && (
+        <p role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
+      <div className="mb-4 flex items-center gap-3">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={Boolean(busy) || updating}
+          onClick={() => {
+            setActionError('');
+            setLoading(true);
+            setRevision((value) => value + 1);
+          }}
+        >
+          Refresh history
+        </Button>
+        {busy && (
+          <span role="status" className="text-sm">
+            {busy.remove ? 'Deleting design...' : 'Analyzing saved screenshot...'}
+          </span>
+        )}
+      </div>
       {/* Search */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
@@ -238,16 +280,21 @@ export default function HistoryPage() {
           <Input
             placeholder="Search by design name..."
             value={search}
-            onChange={(event) =>
-              setSearch(event.target.value)
-            }
+            maxLength={80}
+            onChange={(event) => {
+              setPage(1);
+              setSearch(event.target.value);
+            }}
             className="pl-9 pr-10"
           />
 
           {search && (
             <button
               type="button"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setPage(1);
+                setSearch('');
+              }}
               aria-label="Clear search"
               className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -267,9 +314,7 @@ export default function HistoryPage() {
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
 
-          <span className="text-sm font-semibold text-foreground">
-            Category
-          </span>
+          <span className="text-sm font-semibold text-foreground">Category</span>
 
           {hasActiveFilters && (
             <button
@@ -284,21 +329,21 @@ export default function HistoryPage() {
 
         <div className="mt-3 flex flex-wrap gap-2">
           {categoryFilters.map((category) => {
-            const active =
-              categoryFilter === category;
+            const active = categoryFilter === category;
 
             return (
               <button
                 key={category}
                 type="button"
-                onClick={() =>
-                  setCategoryFilter(category)
-                }
+                onClick={() => {
+                  setPage(1);
+                  setCategoryFilter(category);
+                }}
                 className={cn(
                   'rounded-lg border px-3 py-1.5 text-xs font-medium transition-all',
                   active
                     ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
                 )}
               >
                 {category}
@@ -308,43 +353,35 @@ export default function HistoryPage() {
         </div>
       </motion.div>
 
+      {updating && (
+        <p role="status" className="mb-3 text-sm">
+          Updating results...
+        </p>
+      )}
       {/* Result count */}
-      {normalizedAnalyses.length > 0 && (
+      {filtered.length > 0 && (
         <div className="mb-4 flex items-center justify-between">
           <p className="text-xs text-muted-foreground">
-            Showing{' '}
-            <span className="font-medium text-foreground">
-              {filtered.length}
-            </span>{' '}
-            of{' '}
-            <span className="font-medium text-foreground">
-              {normalizedAnalyses.length}
-            </span>{' '}
-            analyses
+            Showing <span className="font-medium text-foreground">{filtered.length}</span> of{' '}
+            <span className="font-medium text-foreground">{total}</span> entries
           </p>
         </div>
       )}
 
       {/* No analyses */}
-      {normalizedAnalyses.length === 0 ? (
+      {filtered.length === 0 && !hasActiveFilters ? (
         <Card className="flex flex-col items-center justify-center px-6 py-20 text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-secondary">
             <ScanLine className="h-7 w-7 text-muted-foreground" />
           </div>
 
-          <h3 className="text-base font-semibold text-foreground">
-            No analyses yet
-          </h3>
+          <h3 className="text-base font-semibold text-foreground">No analyses yet</h3>
 
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
-            Your completed design audits will appear here
-            after you analyze a screenshot.
+            Your completed design audits will appear here after you analyze a screenshot.
           </p>
 
-          <Link
-            to="/analyze"
-            className="mt-5"
-          >
+          <Link to="/analyze" className="mt-5">
             <Button variant="gradient">
               Start Your First Analysis
               <ArrowRight className="h-4 w-4" />
@@ -358,21 +395,13 @@ export default function HistoryPage() {
             <Search className="h-7 w-7 text-muted-foreground" />
           </div>
 
-          <h3 className="text-base font-semibold text-foreground">
-            No matching analyses
-          </h3>
+          <h3 className="text-base font-semibold text-foreground">No matching analyses</h3>
 
           <p className="mt-1 max-w-sm text-sm leading-6 text-muted-foreground">
-            No saved analysis matches your current search
-            or category filter.
+            No saved analysis matches your current search or category filter.
           </p>
 
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-4"
-            onClick={clearFilters}
-          >
+          <Button variant="outline" size="sm" className="mt-4" onClick={clearFilters}>
             Clear Filters
           </Button>
         </Card>
@@ -424,61 +453,74 @@ export default function HistoryPage() {
                     {/* Status */}
                     <div className="absolute left-3 top-3">
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm backdrop-blur-md">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        Completed
+                        <span
+                          className={cn(
+                            'h-1.5 w-1.5 rounded-full',
+                            item.analysisId ? 'bg-emerald-400' : 'bg-amber-400',
+                          )}
+                        />
+                        {
+                          {
+                            completed: 'Completed',
+                            pending: 'Awaiting analysis',
+                            failed: 'Failed',
+                            analyzing: 'Analyzing',
+                            queued: 'Retry scheduled',
+                            deleting: 'Deletion pending',
+                          }[item.status]
+                        }
                       </span>
                     </div>
 
-                    {/* Score */}
-                    <div className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-lg border border-white/20 bg-card/90 shadow-sm backdrop-blur">
-                      <span
-                        className={cn(
-                          'text-sm font-bold tabular-nums',
-                          getScoreColor(item.score)
-                        )}
-                      >
-                        {item.score}
-                      </span>
-                    </div>
+                    {item.analysisId && (
+                      <>
+                        {/* Score */}
+                        <div className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-lg border border-white/20 bg-card/90 shadow-sm backdrop-blur">
+                          <span className={cn('text-sm font-bold tabular-nums', getScoreColor(item.score))}>
+                            {item.score}
+                          </span>
+                        </div>
 
-                    {/* Issue count */}
-                    <div className="absolute bottom-3 left-3 text-xs font-medium text-white">
-                      {item.issueCount}{' '}
-                      {item.issueCount === 1
-                        ? 'issue'
-                        : 'issues'}
-                    </div>
+                        {/* Issue count */}
+                        <div className="absolute bottom-3 left-3 text-xs font-medium text-white">
+                          {item.issueCount} {item.issueCount === 1 ? 'issue' : 'issues'}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Content */}
                   <div className="p-5">
-                    <h3 className="truncate font-semibold text-foreground">
-                      {item.name}
-                    </h3>
+                    <h3 className="truncate font-semibold text-foreground">{item.name}</h3>
 
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Design audit
+                      {item.analysisId ? 'Design audit' : 'Saved screenshot'}
                     </p>
 
+                    {item.status === 'queued' && (
+                      <p role="status" className="mt-3 rounded-lg bg-primary/5 p-3 text-xs leading-5">
+                        AI is busy. Automatic retry scheduled for {new Date(item.retryAt).toLocaleString()}.
+                        You can close this page.
+                      </p>
+                    )}
+                    {item.status === 'failed' && (
+                      <p className="mt-2 text-xs text-muted-foreground">Analysis stopped. Retry using the saved image.</p>
+                    )}
                     {/* Metadata */}
                     <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <Calendar className="h-3.5 w-3.5 shrink-0" />
 
-                        <span className="truncate">
-                          {item.date
-                            ? formatDate(item.date)
-                            : 'Unknown date'}
-                        </span>
+                        <span className="truncate">{item.date ? formatDate(item.date) : 'Unknown date'}</span>
                       </span>
 
-                      <span className="flex shrink-0 items-center gap-1.5">
-                        <AlertCircle className="h-3.5 w-3.5" />
+                      {item.analysisId && (
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <AlertCircle className="h-3.5 w-3.5" />
 
-                        <span>
-                          {item.issueCount}
+                          <span>{item.issueCount}</span>
                         </span>
-                      </span>
+                      )}
                     </div>
 
                     {/* Issue categories */}
@@ -495,32 +537,52 @@ export default function HistoryPage() {
                             </span>
                           ))}
 
-                        {getIssueCategories(item.issues).length >
-                          3 && (
+                        {getIssueCategories(item.issues).length > 3 && (
                           <span className="rounded-md bg-secondary px-2 py-1 text-[10px] font-medium text-muted-foreground">
-                            +
-                            {getIssueCategories(item.issues).length -
-                              3}
+                            +{getIssueCategories(item.issues).length - 3}
                           </span>
                         )}
                       </div>
                     )}
 
                     {/* Report button */}
-                    <Link
-                      to={`/results/${item.analysisId}`}
-                      className="mt-4 block"
-                    >
+                    {item.analysisId && (
+                      <Link to={`/results/${item.analysisId}`} className="mt-4 block">
+                        <Button variant="outline" size="sm" className="w-full">
+                          <Eye className="h-3.5 w-3.5" />
+                          View Report
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </Link>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {item.status !== 'deleting' && item.status !== 'analyzing' && (!item.analysisId || !item.locked) && (
+                        <Button
+                          size="sm"
+                          className="grow"
+                          variant="outline"
+                          disabled={Boolean(busy) || updating}
+                          onClick={() => runAction(item, false)}
+                        >
+                          {item.status === 'queued' ? 'Cancel retry' : busy?.id === item.id && !busy.remove
+                            ? 'Analyzing...'
+                            : item.analysisId
+                              ? 'Re-analyze'
+                              : item.status === 'pending'
+                                ? 'Analyze'
+                                : 'Retry analysis'}
+                        </Button>
+                      )}
                       <Button
-                        variant="outline"
                         size="sm"
-                        className="w-full"
+                        className="grow text-destructive"
+                        variant="ghost"
+                        disabled={Boolean(busy) || updating}
+                        onClick={() => runAction(item, true)}
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        View Report
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        {item.status === 'deleting' ? 'Retry deletion' : 'Delete design'}
                       </Button>
-                    </Link>
+                    </div>
                   </div>
                 </Card>
               </motion.div>
@@ -528,30 +590,31 @@ export default function HistoryPage() {
           </AnimatePresence>
         </div>
       )}
+      {total > PAGE_SIZE && (
+        <nav aria-label="History pages" className="mt-6 flex items-center justify-center gap-3">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page === 1 || updating || Boolean(busy)}
+            onClick={() => setPage(page - 1)}
+          >
+            Previous
+          </Button>
+          <span className="text-sm">
+            Page {page} of {Math.ceil(total / PAGE_SIZE)}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page * PAGE_SIZE >= total || updating || Boolean(busy)}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
     </DashboardLayout>
   );
-}
-
-/*
- * Normalizes category names so values such as:
- *
- * visualDesign
- * visual-design
- * visual design
- *
- * can be treated as the same category.
- */
-function normalizeCategory(category) {
-  if (!category) {
-    return '';
-  }
-
-  return String(category)
-    .trim()
-    .toLowerCase()
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]/g, ' ')
-    .replace(/\s+/g, ' ');
 }
 
 function formatCategory(category) {
@@ -572,7 +635,7 @@ function getIssueCategories(issues) {
       issues
         .map((issue) => issue.category)
         .filter(Boolean)
-        .map((category) => String(category))
+        .map((category) => String(category)),
     ),
   ];
 }
