@@ -34,3 +34,10 @@ test("browser launch failures return a service error without leaking internal pa
     await assert.rejects(captureWebsite("https://example.com"), error =>
         error.status === 503 && error.message.includes("capture browser") && !error.message.includes("/private"))
 })
+
+test("hosted capture avoids a second browser unless explicitly enabled", () => {
+    const { useLighthouse } = require("../src/services/siteAudit")
+    assert.equal(useLighthouse({}), true)
+    assert.equal(useLighthouse({ RENDER: "true" }), false)
+    assert.equal(useLighthouse({ RENDER: "true", ENABLE_LIGHTHOUSE: "true" }), true)
+})

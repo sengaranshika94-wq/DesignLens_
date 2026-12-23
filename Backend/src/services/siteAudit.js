@@ -3,8 +3,15 @@ const { failure } = require("../config/log")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
 
+// Lighthouse launches a second Chromium process. Keep the primary capture
+// and in-page accessibility audit available on small Render instances.
+function useLighthouse(env = process.env) {
+    return env.ENABLE_LIGHTHOUSE === undefined ? env.RENDER !== "true" : env.ENABLE_LIGHTHOUSE === "true"
+}
+
 let engine
 function warmUp() {
+    if (!useLighthouse()) return null
     engine ??= import("lighthouse").catch(() => null)
     return engine
 }
@@ -167,6 +174,10 @@ async function auditPage(page, url, resources, viewport, mobile) {
             layoutWidth: document.documentElement.clientWidth,
         }))
         .catch(() => null)
+    if (!useLighthouse()) {
+        const axe = await optional("axe_unavailable", () => accessibility(page), 12000)
+        return { axe, lab: null, labSkipped: true, responsive }
+    }
     const [axe, lab] = await Promise.all([
         optional("axe_unavailable", () => accessibility(page), 20000),
         optional(
@@ -177,4 +188,4 @@ async function auditPage(page, url, resources, viewport, mobile) {
     ])
     return { axe, lab, responsive }
 }
-module.exports = { warmUp, auditPage, summarize, replay, accessibility }
+module.exports = { useLighthouse, warmUp, auditPage, summarize, replay, accessibility }

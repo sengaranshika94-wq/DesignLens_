@@ -93,7 +93,9 @@ export default function SiteAudit({ design }) {
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Lighthouse did not finish. Run a fresh URL capture to retry.
+          {audit.labSkipped
+            ? 'Lighthouse is disabled on this server to keep page capture available.'
+            : 'Lighthouse did not finish. Run a fresh URL capture to retry.'}
         </p>
       )}
       {responsive && (
