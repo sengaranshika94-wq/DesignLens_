@@ -853,3 +853,59 @@ test("tracking and rescan reject signed-out requests and reports owned by anothe
         assert.equal((await request(base+path,{method:verb,headers:{cookie:"token="+token,"Content-Type":"application/json"},body:JSON.stringify({index:0,status:"ready",version:0})})).status,404)
     }
 })
+
+test("screenshot parts use upload IDs, enforce owner and order, then validate the assembled file", async t => {
+    const uploads = require("mongoose").model("UploadParts")
+    let upload
+    t.mock.method(uploads, "create", async data => { upload = data })
+    t.mock.method(uploads, "findOneAndDelete", async filter => {
+        assert.equal(filter.owner, user)
+        assert.equal(filter._id, upload._id)
+        assert.equal(filter.next, 1)
+        assert.equal(filter.mime, upload.mime)
+        return upload
+    })
+    t.mock.method(kit.files, "upload", async ({file}) => {
+        assert.deepEqual(Buffer.from(file, "base64"), png)
+        return {url: "https://example.org/image", fileId: "file"}
+    })
+    t.mock.method(designs, "create", async data => new designs(data))
+    const part = (route, body) => request(base + "/designs/parts/" + route, {
+        method: "POST", body, headers: { cookie, "Content-Type": "image/png", "X-Design-Name": "QA%20image" },
+    })
+    const first = await part("new/0", png.subarray(0, 20))
+    assert.equal(first.status, 202)
+    const { id } = await first.json()
+    const last = await part(id + "/1?final=1", png.subarray(20))
+    assert.equal(last.status, 201)
+    assert.equal((await last.json()).design.title, "QA image")
+})
+
+test("separate API invocations share capture progress and isolate owners", async () => {
+    const { sharedJobs } = require("../src/services/sharedJobs")
+    let entry, pending, finish
+    const collection = {
+        async create(job) { entry = { ...job } },
+        async updateOne(filter, update) {
+            assert.equal(filter._id, entry._id)
+            Object.assign(entry, update.$set)
+        },
+        findOne(filter) {
+            return { lean: async () => filter.owner === entry.owner && filter._id === entry._id ? entry : null }
+        },
+    }
+    const producer = sharedJobs(collection, promise => { pending = promise })
+    const reader = sharedJobs(collection)
+    const job = await producer.start(user, progress => {
+        progress("queued", 1)
+        progress("rendering", 0, 310)
+        return new Promise(resolve => { finish = resolve })
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(await reader.read(job, "other"), null)
+    assert.equal((await reader.read(job, user)).stage, "rendering")
+    finish({ result: { design: { _id: id } } })
+    await pending
+    assert.equal((await reader.read(job, user)).result.design._id, id)
+    assert.equal(entry.waitMs, 310)
+})

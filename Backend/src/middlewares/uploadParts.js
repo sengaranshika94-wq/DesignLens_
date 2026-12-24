@@ -19,7 +19,7 @@ const uploads = mongoose.model(
 // Keep each HTTP request below the Hobby function payload cap. Assemble only
 // the requesting owner's ordered parts, then use the normal image validation.
 async function receivePart(req, res, next) {
-    const { id, index } = req.params
+    const { uploadId: id, index } = req.params
     const owner = req.user.id
     const bytes = req.body
     const mime = req.get("Content-Type")

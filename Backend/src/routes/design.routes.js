@@ -7,7 +7,7 @@ const upload = require("../middlewares/uploadMiddleware")
 designRouter.param("id", limits.validateId)
 designRouter.get("/capture/status/:job", authMiddleware, require("../services/captureJobs").status)
 designRouter.post("/capture", authMiddleware, limits.capture, designController.captureDesign)
-designRouter.post("/parts/:id/:index", authMiddleware, limits.upload,
+designRouter.post("/parts/:uploadId/:index", authMiddleware, limits.upload,
     express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "3mb" }),
     require("../middlewares/uploadParts"), designController.createDesign)
 designRouter.post("/", authMiddleware, limits.upload, upload, designController.createDesign)
