@@ -1,4 +1,16 @@
-const { rateLimit } = require("express-rate-limit")
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit")
+const { isIP } = require("node:net")
+
+function visitorKey(req) {
+    // Vercel overwrites these headers. Other hosts must use Express's configured proxy trust.
+    if (process.env.VERCEL === "1") {
+        const forwarded = req.headers["x-vercel-forwarded-for"] || req.headers["x-forwarded-for"]
+        if (typeof forwarded === "string" && isIP(forwarded.trim())) {
+            return ipKeyGenerator(forwarded.trim())
+        }
+    }
+    return ipKeyGenerator(req.ip)
+}
 
 function limit(requests, byUser = false) {
     return rateLimit({
@@ -6,7 +18,7 @@ function limit(requests, byUser = false) {
         limit: requests,
         standardHeaders: "draft-7",
         legacyHeaders: false,
-        ...(byUser && { keyGenerator: (req) => req.user.id }),
+        keyGenerator: byUser ? (req) => req.user.id : visitorKey,
         message: { message: "Too many requests. Please try again later." },
     })
 }
