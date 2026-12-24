@@ -7,12 +7,13 @@ export function ThemeToggle({ className }) {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <button type="button"
+    <button
+      type="button"
       onClick={toggleTheme}
       aria-label="Toggle theme"
       className={cn(
         'relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-foreground/70 transition-colors hover:text-foreground',
-        className
+        className,
       )}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -43,7 +44,7 @@ export function ThemeToggle({ className }) {
 }
 
 export function ThemeSelector({ className }) {
-  const { theme, setTheme } = useTheme();
+  const { preference: theme, setTheme } = useTheme();
   const options = [
     { value: 'light', label: 'Light', icon: Sun },
     { value: 'dark', label: 'Dark', icon: Moon },
@@ -51,22 +52,58 @@ export function ThemeSelector({ className }) {
   ];
 
   return (
-    <div className={cn('flex gap-2', className)}>
+    <fieldset aria-label="Theme" className={cn('grid grid-cols-3 gap-2 sm:gap-4', className)}>
       {options.map(({ value, label, icon: Icon }) => (
-        <button type="button"
+        <button
           key={value}
+          type="button"
+          aria-pressed={theme === value}
           onClick={() => setTheme(value)}
           className={cn(
-            'flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-all',
-            theme === value
-              ? 'border-primary/50 bg-primary/10 text-primary'
-              : 'border-border bg-background text-muted-foreground hover:text-foreground'
+            'rounded-xl border p-1.5 transition-colors hover:border-primary sm:p-2',
+            theme === value ? 'border-primary bg-accent text-primary ring-1 ring-primary' : 'border-border',
           )}
         >
-          <Icon className="h-4 w-4" />
-          {label}
+          <span
+            className="relative block h-20 overflow-hidden rounded-lg border border-border sm:h-28"
+            aria-hidden="true"
+          >
+            {['light', 'dark'].map((mode) => (
+              <span
+                key={mode}
+                className={cn(
+                  'absolute inset-0 p-2 sm:p-3',
+                  mode === 'dark' ? 'bg-[#141724] text-white' : 'bg-[#eef1fa] text-[#1a2034]',
+                )}
+                style={{
+                  clipPath:
+                    value === 'system'
+                      ? mode === 'dark'
+                        ? 'inset(0 0 0 50%)'
+                        : 'inset(0 50% 0 0)'
+                      : value === mode
+                        ? 'none'
+                        : 'inset(100%)',
+                }}
+              >
+                <span className="flex items-center gap-1">
+                  <span className="size-2 rounded-full bg-[#5069ff]" />
+                  <span className="h-1 w-2/5 rounded bg-current opacity-60" />
+                </span>
+                <span className="mt-3 block h-1.5 w-2/3 rounded bg-current" />
+                <span className="mt-2 grid h-1/3 grid-cols-2 gap-1">
+                  <span className="rounded bg-[#607aff]" />
+                  <span className="rounded bg-current opacity-15" />
+                </span>
+              </span>
+            ))}
+          </span>
+          <span className="flex flex-col items-center justify-center gap-1.5 py-2 text-sm font-medium sm:flex-row">
+            <Icon size={16} />
+            {label}
+          </span>
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

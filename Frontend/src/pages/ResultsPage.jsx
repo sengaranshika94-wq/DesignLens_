@@ -27,16 +27,16 @@ import {
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import ScoreRing from '@/components/ScoreRing';
-import ScoreCard from '@/components/ScoreCard';
+import BrandWave from '@/components/BrandWave';
 import InsightCard from '@/components/InsightCard';
 import Button from '@/components/ui/Button';
-import Badge from '@/components/ui/Badge';
+
 import MarkerViewer from '@/components/MarkerViewer';
 import WebsitePreview from '@/components/WebsitePreview';
 
 import ReportSharing from '@/components/ReportSharing';
 import { getAnalysis, getSharedAnalysis, analyzeDesign } from '@/services/analysisService';
-import { formatDate } from '@/lib/utils';
+import { formatDate, getScoreLabel } from '@/lib/utils';
 import { analysisResult } from '@/data/mockData';
 
 /* =========================================================
@@ -159,12 +159,14 @@ export default function ResultsPage() {
     }
 
     fetchAnalysis();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [id, token]);
 
   if (token) {
     return (
-      <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-8">
+      <main className="dashboard-shell bg-background text-foreground mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-8">
         <Logo className="mb-6 flex" />
         {loading ? (
           <p role="status">Loading shared report...</p>
@@ -292,17 +294,6 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
 
   const strengths = Array.isArray(analysis.strengths) ? analysis.strengths : [];
 
-  const scoreLabel =
-    score >= 90
-      ? 'Excellent'
-      : score >= 80
-        ? 'Very Good'
-        : score >= 70
-          ? 'Good'
-          : score >= 50
-            ? 'Needs Work'
-            : 'Needs Attention';
-
   /* =======================================================
      CATEGORY SCORES
   ======================================================= */
@@ -350,8 +341,8 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
 
   const insights = useMemo(() => {
     const all = Array.isArray(analysis.issues) ? analysis.issues : [];
-    const measured = all.filter(item=>item.rule);
-    const issues = all.filter(item=>!item.rule);
+    const measured = all.filter((item) => item.rule);
+    const issues = all.filter((item) => !item.rule);
 
     return {
       measured,
@@ -399,54 +390,47 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
   };
 
   return (
-    <>
-      {/* ===================================================
-          HEADER
-      ==================================================== */}
-
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
-        <div className="flex min-w-0 items-start gap-3">
+    <div className="ws-overview ws-report">
+      <div className="ws-welcome print:!hidden">
+        <div className="min-w-0">
+          <h1>
+            Design <em>report</em>
+          </h1>
+          <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+            <span className="break-all font-medium text-foreground">{websiteName}</span>
+            {createdDate && (
+              <span className="flex items-center gap-2 text-sm">
+                <Calendar size={15} />
+                {formatDate(createdDate)}
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           {!shared && (
-            <Link to="/history">
-              <Button variant="outline" size="icon" aria-label="Back to history">
-                <ArrowLeft className="h-4.5 w-4.5" />
-              </Button>
+            <Link
+              to="/history"
+              aria-label="Back to history"
+              title="Back to history"
+              className="grid size-11 place-items-center rounded-xl border border-border bg-card hover:bg-secondary"
+            >
+              <ArrowLeft size={18} />
             </Link>
           )}
-
-          <div className="min-w-0">
-            <div className="mb-1 inline-flex rounded-md bg-primary/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">
-              AI Design Audit
-            </div>
-
-            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{websiteName}</h1>
-
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              {createdDate && (
-                <span className="flex items-center gap-1">
-                  <Calendar className="h-3 w-3" />
-                  {formatDate(createdDate)}
-                </span>
-              )}
-
-              <span className="flex items-center gap-1">
-                <AlertTriangle className="h-3 w-3" />
-                {totalIssues} {totalIssues === 1 ? 'issue' : 'issues'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
           {!shared && (
             <>
-              <Button variant="outline" size="sm" onClick={rerun} disabled={busy}>
+              <Button
+                variant="outline"
+                className="h-11 rounded-xl bg-card px-3 sm:px-5"
+                onClick={rerun}
+                disabled={busy}
+              >
                 <RotateCcw className="h-3.5 w-3.5" />
                 {busy ? 'Analyzing...' : 'Re-analyze'}
               </Button>
               <Button
                 variant="outline"
-                size="sm"
+                className="h-11 rounded-xl bg-card px-3 sm:px-5"
                 aria-expanded={sharing}
                 onClick={() => setSharing((value) => !value)}
               >
@@ -455,10 +439,10 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
             </>
           )}
 
-          <Button variant="gradient" size="sm" onClick={handleExport}>
+          <button type="button" className="ws-new" onClick={handleExport}>
             <Download className="h-3.5 w-3.5" />
             Export
-          </Button>
+          </button>
         </div>
       </div>
 
@@ -478,7 +462,7 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           MAIN CONTENT
       ==================================================== */}
 
-      <div className="space-y-7">
+      <div className="space-y-6">
         {/* =================================================
             SCREENSHOT
         ================================================== */}
@@ -487,12 +471,17 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 print:hidden">
             <span className="text-sm font-semibold">Device reports</span>
             <div className="flex gap-2">
-              {['desktop', 'mobile'].map(device => {
+              {['desktop', 'mobile'].map((device) => {
                 const current = device === analysis.design.device;
                 return (
-                  <Button key={device} size="sm" variant={current ? 'default' : 'outline'}
-                    aria-pressed={current} disabled={current}
-                    onClick={() => navigate('/results/' + analysis.companion.id)}>
+                  <Button
+                    key={device}
+                    size="sm"
+                    variant={current ? 'default' : 'outline'}
+                    aria-pressed={current}
+                    disabled={current}
+                    onClick={() => navigate('/results/' + analysis.companion.id)}
+                  >
                     {device === 'desktop' ? 'Desktop' : 'Mobile'}
                   </Button>
                 );
@@ -500,107 +489,53 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
             </div>
           </div>
         )}
-        {!shared&&<VerificationSummary/>}
-        <MarkerViewer key={analysis._id} design={analysis.design} markers={analysisMarkers} focusMarker={focusMarker} studioRef={!shared?studioRef:null} />
-        {!shared&&<FixTracker key={'tracking-'+analysis._id} analysis={analysis} markers={analysisMarkers} focusMarker={focusMarker}/>}
-        {!shared&&<FixWorkbench key={'fix-'+analysis._id} analysis={analysis} studioRef={studioRef}/>}
-        {!shared&&analysis.design?.system&&<DesignSystem key={'system-'+analysis._id} system={analysis.design.system}/>}
-        {!shared&&analysis.design?.sourceHost&&!analysis.design.system&&<p className="text-sm text-muted-foreground">Capture this URL again to extract its design system and check for interactive fixes.</p>}
-        {!shared && <RedesignPreview key={'preview-'+analysis._id} analysis={analysis} />}
-        <SiteAudit design={analysis.design} />
-
-        {/* =================================================
-            SUMMARY
-        ================================================== */}
-
-        {analysis.summary && (
-          <motion.section
-            initial={{
-              opacity: 0,
-              y: 12,
-            }}
-            animate={{
-              opacity: 1,
-              y: 0,
-            }}
-            className="rounded-2xl border border-border bg-card p-5 sm:p-6"
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Lightbulb className="h-4 w-4" />
-              </div>
-
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">AI Summary</h2>
-
-                <p className="mt-1.5 text-sm leading-7 text-muted-foreground">{analysis.summary}</p>
-              </div>
-            </div>
-          </motion.section>
+        {!shared && <VerificationSummary />}
+        <ReportOverview
+          score={score}
+          categories={categories}
+          summary={analysis.summary}
+          method={
+            analysis.scoreMethod === 'measured-v1'
+              ? 'The score averages six categories. Fixed deductions cover contrast, small text, control spacing and alignment, plus available viewport and accessibility checks. A 100 means no deductions on the checks run.'
+              : analysis.scoreMethod === 'visual-v1'
+                ? 'Each category starts at 100. High, medium and low severity visual findings deduct 30, 18 and 9 points respectively. The score averages the six categories.'
+                : 'This older report uses scores assigned by Gemini.'
+          }
+          details={
+            analysis.scoreMethod === 'measured-v1'
+              ? insights.measured.length +
+                ' measured · ' +
+                (totalIssues - insights.measured.length) +
+                (totalIssues - insights.measured.length === 1 ? ' AI suggestion' : ' AI suggestions')
+              : totalIssues + (totalIssues === 1 ? ' issue found' : ' issues found')
+          }
+        />
+        <MarkerViewer
+          key={analysis._id}
+          design={analysis.design}
+          markers={analysisMarkers}
+          focusMarker={focusMarker}
+          studioRef={!shared ? studioRef : null}
+        />
+        {!shared && (
+          <FixTracker
+            key={'tracking-' + analysis._id}
+            analysis={analysis}
+            markers={analysisMarkers}
+            focusMarker={focusMarker}
+          />
         )}
-
-        {/* =================================================
-            SCORE + CATEGORY SCORES
-        ================================================== */}
-
-        <section className="grid gap-6 lg:grid-cols-3">
-          {/* Overall Score */}
-          <motion.div
-            initial={{
-              opacity: 0,
-              y: 16,
-            }}
-            animate={{
-              opacity: 1,
-              y: 0,
-            }}
-            transition={{
-              duration: 0.4,
-            }}
-            className="flex min-h-[300px] items-center justify-center rounded-2xl border border-border bg-card p-6"
-          >
-            <div className="flex flex-col items-center text-center">
-              <p className="mb-4 text-sm font-medium text-muted-foreground">Overall Score</p>
-
-              <ScoreRing score={score} size={150} strokeWidth={12} />
-
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <Badge variant={score >= 70 ? 'success' : 'warning'}>{scoreLabel}</Badge>
-
-                <span className="text-xs text-muted-foreground">
-                  {analysis.scoreMethod === 'measured-v1'
-                      ? insights.measured.length + ' measured · ' + (totalIssues - insights.measured.length) + ' AI suggestions'
-                      : totalIssues + (totalIssues === 1 ? ' issue found' : ' issues found')}
-                </span>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Category Scores */}
-          <div className="lg:col-span-2">
-            <div className="mb-3">
-              <h2 className="text-sm font-semibold text-foreground">Category Scores</h2>
-
-              <p className="mt-1 text-xs text-muted-foreground">{analysis.scoreMethod === 'measured-v1'
-                ? 'The score averages six categories. Fixed deductions cover contrast, small text, control spacing and alignment, plus available viewport and accessibility checks. A 100 means no deductions on the checks run.'
-                : analysis.scoreMethod === 'visual-v1'
-                  ? 'Each category starts at 100. High, medium and low severity visual findings deduct 30, 18 and 9 points respectively. The score averages the six categories.'
-                  : 'This older report uses scores assigned by Gemini.'}</p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {categories.map((category, index) => (
-                <ScoreCard
-                  key={category.name}
-                  title={category.name}
-                  score={category.score}
-                  icon={iconMap[category.icon]}
-                  delay={index * 0.08}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
+        {!shared && <FixWorkbench key={'fix-' + analysis._id} analysis={analysis} studioRef={studioRef} />}
+        {!shared && analysis.design?.system && (
+          <DesignSystem key={'system-' + analysis._id} system={analysis.design.system} />
+        )}
+        {!shared && analysis.design?.sourceHost && !analysis.design.system && (
+          <p className="text-sm text-muted-foreground">
+            Capture this URL again to extract its design system and check for interactive fixes.
+          </p>
+        )}
+        {!shared && <RedesignPreview key={'preview-' + analysis._id} analysis={analysis} />}
+        <SiteAudit design={analysis.design} />
 
         {/* =================================================
             STRENGTHS
@@ -659,12 +594,16 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
             AI FINDINGS
         ================================================== */}
 
-        <section>
+        <section id="findings" className="ws-card scroll-mt-24 p-5 sm:p-7">
           <div className="mb-4">
-            <h2 className="text-lg font-semibold text-foreground">Findings</h2>
+            <h2>Findings</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">{analysis.scoreMethod === 'measured-v1' ? 'AI suggestions are separate from the measured score.' : 'Review visual suggestions before applying changes.'}
-              {analysis.reusedFeedback && ' Visual feedback was reused for an identical capture.'}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {analysis.scoreMethod === 'measured-v1'
+                ? 'AI suggestions are separate from the measured score.'
+                : 'Review visual suggestions before applying changes.'}
+              {analysis.reusedFeedback && ' Visual feedback was reused for an identical capture.'}
+            </p>
           </div>
 
           {totalIssues === 0 ? (
@@ -709,7 +648,9 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
                         const markerIndex = analysisMarkers.findIndex((marker) => marker.original === item);
                         return (
                           <div key={item._id || JSON.stringify(item)}>
-                            {item.pageWide && <p className="mb-2 text-xs text-muted-foreground">Page-wide finding</p>}
+                            {item.pageWide && (
+                              <p className="mb-2 text-xs text-muted-foreground">Page-wide finding</p>
+                            )}
                             {markerIndex >= 0 && (
                               <Button
                                 size="sm"
@@ -747,7 +688,74 @@ export function RealResultsPage({ analysis, navigate, shared = false }) {
           )}
         </section>
       </div>
-    </>
+    </div>
+  );
+}
+
+function ReportOverview({ score, categories, summary, details, method }) {
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <section className="ws-card relative overflow-hidden p-5 sm:p-7">
+        <BrandWave className="w-[25%] opacity-70" />
+        <div className="flex items-center gap-4 sm:gap-6">
+          <ScoreRing score={score} size={104} strokeWidth={9} showLabel={false} className="shrink-0" />
+          <div className="relative min-w-0">
+            <h2>Overall score</h2>
+            <span className="text-sm font-medium text-primary">{getScoreLabel(score)}</span>
+            <p className="mt-1 text-sm text-muted-foreground">{details}</p>
+            <a
+              className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline print:hidden"
+              href="#findings"
+            >
+              View findings <ArrowLeft className="-rotate-90" size={16} />
+            </a>
+          </div>
+        </div>
+        {summary && (
+          <div className="mt-5 border-t border-border pt-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Lightbulb size={18} className="text-primary" />
+              AI summary
+            </h3>
+            <p className="mt-2 leading-7 text-muted-foreground">{summary}</p>
+          </div>
+        )}
+      </section>
+      <section className="ws-card p-5 sm:p-7">
+        <h2>Category scores</h2>
+        <dl className="mt-5 space-y-3.5">
+          {categories.map((category) => {
+            const Icon = iconMap[category.icon] || Layers;
+            return (
+              <div
+                key={category.name}
+                className="grid grid-cols-[8.5rem_1fr] items-center gap-2 sm:grid-cols-[10rem_1fr]"
+              >
+                <dt className="flex items-center gap-2 text-sm font-medium">
+                  <Icon size={16} className="text-muted-foreground" />
+                  {category.name}
+                </dt>
+                <dd className="flex items-center gap-3 text-sm font-semibold tabular-nums">
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
+                    <span
+                      className="block h-full rounded-full bg-[#526cf4]"
+                      style={{ width: category.score + '%' }}
+                    />
+                  </span>
+                  <span className="w-7 text-right">{category.score}</span>
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+        {method && (
+          <details className="mt-5 text-sm text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-primary">How scoring works</summary>
+            <p className="mt-2 leading-6">{method}</p>
+          </details>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -767,39 +775,27 @@ function DemoResultsPage({ demo, navigate }) {
   const insights = demo?.insights || {};
 
   return (
-    <>
-      {/* Demo Header */}
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
-        <div className="flex min-w-0 items-start gap-3">
-          <Link to="/analyze">
-            <Button variant="outline" size="icon" aria-label="Back to analyze">
-              <ArrowLeft className="h-4.5 w-4.5" />
-            </Button>
-          </Link>
-
-          <div className="min-w-0">
-            <div className="mb-1 inline-flex rounded-md bg-primary/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary">
-              Demo Report
-            </div>
-
-            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{websiteName}</h1>
-
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <Calendar className="h-3 w-3" />
-                {formatDate(date)}
-              </span>
-            </div>
-          </div>
+    <div className="ws-overview ws-report">
+      <div className="ws-welcome">
+        <div>
+          <h1>
+            Demo <em>report</em>
+          </h1>
+          <p className="mt-2 text-muted-foreground">
+            {websiteName} · {formatDate(date)}
+          </p>
         </div>
-
-        <Button variant="gradient" size="sm" onClick={() => navigate('/analyze')}>
-          <RotateCcw className="h-3.5 w-3.5" />
-          Run Your Own Analysis
-        </Button>
+        <button type="button" className="ws-new" onClick={() => navigate('/analyze')}>
+          Run your own analysis
+        </button>
       </div>
-
-      <div className="space-y-7">
+      <ReportOverview
+        score={overallScore}
+        categories={categories}
+        details="Demo analysis"
+        summary={demo.summary}
+      />
+      <div className="space-y-6">
         {/* Demo Screenshot */}
         <section>
           <div className="mb-3">
@@ -811,58 +807,7 @@ function DemoResultsPage({ demo, navigate }) {
           <WebsitePreview showMarkers className="w-full" />
         </section>
 
-        {/* Demo Score + Categories */}
-        <section className="grid gap-6 lg:grid-cols-3">
-          <motion.div
-            initial={{
-              opacity: 0,
-              y: 16,
-            }}
-            animate={{
-              opacity: 1,
-              y: 0,
-            }}
-            transition={{
-              duration: 0.4,
-            }}
-            className="flex min-h-[300px] items-center justify-center rounded-2xl border border-border bg-card p-6"
-          >
-            <div className="flex flex-col items-center text-center">
-              <p className="mb-4 text-sm font-medium text-muted-foreground">Overall Score</p>
-
-              <ScoreRing score={overallScore} size={150} strokeWidth={12} />
-
-              <div className="mt-5 flex items-center gap-2">
-                <Badge variant="success">Good</Badge>
-
-                <span className="text-xs text-muted-foreground">Demo analysis</span>
-              </div>
-            </div>
-          </motion.div>
-
-          <div className="lg:col-span-2">
-            <div className="mb-3">
-              <h2 className="text-sm font-semibold text-foreground">Category Scores</h2>
-
-              <p className="mt-1 text-xs text-muted-foreground">Example breakdown of the audit.</p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {categories.map((category, index) => (
-                <ScoreCard
-                  key={category.name}
-                  title={category.name}
-                  score={category.score}
-                  icon={iconMap[category.icon]}
-                  delay={index * 0.08}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Demo Findings */}
-        <section>
+        <section id="findings" className="ws-card scroll-mt-24 p-5 sm:p-7">
           <div className="mb-4">
             <h2 className="text-lg font-semibold text-foreground">AI Findings</h2>
 
@@ -911,7 +856,7 @@ function DemoResultsPage({ demo, navigate }) {
           </div>
         </section>
       </div>
-    </>
+    </div>
   );
 }
 

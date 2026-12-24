@@ -1,22 +1,7 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import {
-  User,
-  Palette,
-  ShieldCheck,
-  Check,
-} from 'lucide-react';
-
+import { Check, Palette } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
+import BrandWave from '@/components/BrandWave';
 import { ThemeSelector } from '@/components/ThemeToggle';
 
 import { updateProfile } from '@/services/authService';
@@ -37,8 +22,7 @@ export default function SettingsPage() {
     setUsername(user.username || '');
   }, [user]);
 
-  const initials =
-    username.trim().slice(0, 2).toUpperCase() || 'U';
+  const initials = (user?.username || '').trim().slice(0, 2).toUpperCase() || 'U';
 
   const hasChanges = username.trim() !== (user?.username || '');
 
@@ -71,17 +55,8 @@ export default function SettingsPage() {
       setUsername(data.user.username);
 
       setSuccess('Profile updated successfully.');
-
-      window.setTimeout(() => {
-        setSuccess('');
-      }, 2500);
     } catch (err) {
-
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          'Failed to update your profile.'
-      );
+      setError(err.response?.data?.message || err.message || 'Failed to update your profile.');
     } finally {
       setSaving(false);
     }
@@ -89,180 +64,103 @@ export default function SettingsPage() {
 
   return (
     <DashboardLayout>
-      {/* Page heading */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8"
-      >
-        <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-primary">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Account
+      <div className="ws-overview">
+        <div className="ws-welcome">
+          <h1>
+            Account <em>settings</em>
+          </h1>
         </div>
-
-        <h1 className="text-2xl font-bold text-foreground sm:text-3xl">
-          Settings
-        </h1>
-
-        <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-          Manage your account and appearance.
-        </p>
-      </motion.div>
-
-      <div className="max-w-2xl space-y-6">
-        {/* Profile */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-        >
-          <Card className="overflow-hidden">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <User className="h-5 w-5" />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="ws-card relative overflow-hidden p-5 sm:p-8">
+            <BrandWave className="w-[28%] opacity-70" />
+            <h2>Profile</h2>
+            {!user ? (
+              <p role="alert">Unable to load your account information.</p>
+            ) : (
+              <form
+                className="mt-6 space-y-6"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!saving && hasChanges) handleSaveProfile();
+                }}
+              >
+                <div className="flex items-center gap-4">
+                  <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#304fe3] text-xl font-semibold text-white">
+                    {initials}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm text-muted-foreground">Signed in as</p>
+                    <p className="truncate text-lg font-semibold">{user.username}</p>
+                  </div>
                 </div>
-
                 <div>
-                  <CardTitle>Profile</CardTitle>
-                  <CardDescription>
-                    Manage your DesignLens account information.
-                  </CardDescription>
+                  <label className="font-medium" htmlFor="settings-username">
+                    Account name
+                  </label>
+                  <input
+                    id="settings-username"
+                    autoComplete="username"
+                    className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-4"
+                    value={username}
+                    disabled={saving}
+                    onChange={(event) => {
+                      setUsername(event.target.value);
+                      setError('');
+                      setSuccess('');
+                    }}
+                  />
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Use this name the next time you sign in.
+                  </p>
                 </div>
-              </div>
-            </CardHeader>
-
-            <CardContent>
-              {!user ? (
-                <div className="rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                  Unable to load your account information.
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  {/* Avatar */}
-                  <div className="flex items-center gap-4 rounded-xl border border-border bg-secondary/30 p-4">
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-cyan-400 text-lg font-bold text-white shadow-sm">
-                      {initials}
-                    </div>
-
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-foreground">
-                        {username || 'User'}
-                      </p>
-
-
-                    </div>
-                  </div>
-
-                  {/* Error */}
-                  {error && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-                      role="alert"
+                {error && (
+                  <p role="alert" className="text-destructive">
+                    {error}
+                  </p>
+                )}
+                {success && (
+                  <p role="status" className="text-success">
+                    {success}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-4 border-t border-border pt-5">
+                  <button
+                    type="submit"
+                    className="ws-new disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={saving || !hasChanges}
+                  >
+                    <Check size={18} />
+                    {saving ? 'Saving…' : 'Save changes'}
+                  </button>
+                  {hasChanges && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        setUsername(user.username);
+                        setError('');
+                      }}
+                      className="text-sm font-medium text-muted-foreground hover:text-foreground"
                     >
-                      {error}
-                    </motion.div>
+                      Discard changes
+                    </button>
                   )}
-
-                  {/* Success */}
-                  {success && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="flex items-center gap-2 rounded-xl border border-success/20 bg-success/10 px-4 py-3 text-sm text-success"
-                      role="status"
-                    >
-                      <Check className="h-4 w-4" />
-                      {success}
-                    </motion.div>
-                  )}
-
-                  {/* Inputs */}
-                  <div className="grid gap-4">
-                    <div>
-                      <label
-                        htmlFor="settings-username"
-                        className="mb-1.5 block text-sm font-medium text-foreground"
-                      >
-                        Account name
-                      </label>
-
-                      <Input
-                        id="settings-username"
-                        value={username}
-                        onChange={(event) => {
-                          setUsername(event.target.value);
-                          setError('');
-                          setSuccess('');
-                        }}
-                        disabled={saving}
-                        placeholder="Your account name"
-                      />
-                    </div>
-
-
-                  </div>
-
-                  {/* Save button */}
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="gradient"
-                      onClick={handleSaveProfile}
-                      disabled={saving || !hasChanges}
-                    >
-                      {saving ? (
-                        <>
-                          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                          Saving...
-                        </>
-                      ) : (
-                        <>
-                          <Check className="h-4 w-4" />
-                          Save Changes
-                        </>
-                      )}
-                    </Button>
-                  </div>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Appearance */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Palette className="h-5 w-5" />
-                </div>
-
-                <div>
-                  <CardTitle>Appearance</CardTitle>
-                  <CardDescription>
-                    Customize how DesignLens looks on your device.
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent>
-              <p className="mb-3 block text-sm font-medium text-foreground">
-                Theme
-              </p>
-
-              <ThemeSelector />
-            </CardContent>
-          </Card>
-        </motion.div>
+              </form>
+            )}
+          </section>
+          <section className="ws-card p-5 sm:p-8">
+            <h2 className="flex items-center gap-3">
+              <Palette size={22} className="text-primary" />
+              Appearance
+            </h2>
+            <p className="mt-2 text-muted-foreground">Choose a theme for this device.</p>
+            <ThemeSelector className="my-7" />
+            <p className="border-t border-border pt-5 text-sm leading-6 text-muted-foreground">
+              System follows your device's light or dark mode. Changes apply immediately.
+            </p>
+          </section>
+        </div>
       </div>
     </DashboardLayout>
   );

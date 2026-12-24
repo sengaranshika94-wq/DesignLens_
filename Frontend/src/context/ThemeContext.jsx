@@ -3,34 +3,32 @@ import { createContext, useContext, useEffect, useState, useCallback } from 'rea
 const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    if (typeof window === 'undefined') return 'dark';
-    const stored = localStorage.getItem('designlens-theme');
-    if (stored) return stored;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light';
+  const [preference, setTheme] = useState(() => {
+    const stored = typeof window !== 'undefined' && localStorage.getItem('designlens-theme');
+    return stored === 'dark' || stored === 'light' ? stored : 'system';
   });
-
+  const [systemDark, setSystemDark] = useState(
+    () => typeof window === 'undefined' || window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  const theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => setSystemDark(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove('light', 'dark');
+    root.classList.remove('light', 'dark', 'system');
     root.classList.add(theme);
-    localStorage.setItem('designlens-theme', theme);
-  }, [theme]);
+    localStorage.setItem('designlens-theme', preference);
+  }, [theme, preference]);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
-
-  const setThemeValue = useCallback((value) => {
-    setTheme(value);
-  }, []);
+  const toggleTheme = useCallback(() => setTheme(theme === 'dark' ? 'light' : 'dark'), [theme]);
 
   return (
-    <ThemeContext.Provider
-      value={{ theme, toggleTheme, setTheme: setThemeValue }}
-    >
+    <ThemeContext.Provider value={{ theme, preference, toggleTheme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -39,7 +37,7 @@ export function ThemeProvider({ children }) {
 export function useTheme() {
   const ctx = useContext(ThemeContext);
   if (!ctx) {
-    return { theme: 'dark', toggleTheme: () => {}, setTheme: () => {} };
+    return { preference: 'dark', theme: 'dark', toggleTheme: () => {}, setTheme: () => {} };
   }
   return ctx;
 }

@@ -325,3 +325,12 @@
     justify-content: center;
   }
 }
+
+.ws-report section.bg-card {
+  border-radius: 22px;
+  border-color: hsl(var(--border));
+}
+.ws-report section.bg-card h2 {
+  font-size: 1.2rem;
+  letter-spacing: -0.03em;
+}
