@@ -67,7 +67,7 @@ async function accessibility(page) {
             returnByValue: true,
             expression:
                 require("axe-core").source +
-                "\n;axe.run(document,{iframes:false,runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}).then(r=>({passed:r.passes.length,review:r.incomplete.length,violations:r.violations.map(v=>({id:v.id,title:v.help,impact:v.impact,count:v.nodes.length,description:v.description}))}))",
+                "\n;axe.run(document,{iframes:false,resultTypes:['violations'],runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}).then(r=>({passed:r.passes.length,review:r.incomplete.length,violations:r.violations.map(v=>({id:v.id,title:v.help,impact:v.impact,count:v.nodes.length,description:v.description}))}))",
         })
         if (exceptionDetails || !result.value)
             throw new Error(exceptionDetails?.exception?.description || "Accessibility scan unavailable")

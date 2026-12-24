@@ -58,6 +58,8 @@ function applyChanges(entries, { actions, mask, width, height }) {
         if (!target) return { changed }
         if (!changed.some((item) => item.target === target))
             changed.push({ target, style: target.getAttribute("style") })
+        // Read final geometry immediately, even on sites with transition: all.
+        target.style.setProperty("transition", "none", "important")
         for (const declaration of action.css.split(";")) {
             const [key, value] = declaration.split(":")
             if (value) target.style.setProperty(key.trim(), value.trim(), "important")
@@ -111,8 +113,16 @@ async function renderFixes(page, entries, elements, clip, original, outputWidth)
                 animations: "allow",
                 fullPage: true,
                 clip,
-                timeout: 4500,
+                timeout: Math.max(1000, 12000 - (Date.now() - start)),
             })
+            // A compositor can still return the original frame after a layout change.
+            if (image.equals(original) && Date.now() - start < 10500) {
+                await page.waitForTimeout(100)
+                image = await page.screenshot({
+                    type: "jpeg", quality: 86, fullPage: true, clip,
+                    timeout: Math.max(1000, 12000 - (Date.now() - start)),
+                })
+            }
             if (outputWidth !== clip.width)
                 image = await sharp(image).resize({ width: outputWidth }).jpeg({ quality: 90 }).toBuffer()
             if (image.equals(original) || image.length + bytes > 6000000) continue

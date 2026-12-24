@@ -21,7 +21,20 @@ async function captureDesign(req, res) {
     }
     const run = async progress => {
         const started=new Date()
-        const snapshot=await captureWebsite(url,device,false,progress)
+        // Upload the validated original while Chromium renders previews and runs axe.
+        // Retain ownership until storeDesign takes over, including a lightweight retry.
+        const uploads = new Map()
+        const startUpload = buffer => {
+            uploads.set(buffer, uploadImage(buffer, "jpeg").catch(error => ({ error })))
+        }
+        let snapshot
+        try {
+            snapshot = await captureWebsite(url,device,false,progress,startUpload)
+        } finally {
+            for (const [buffer, pending] of uploads) {
+                if (buffer !== snapshot?.buffer) await rollback(await pending)
+            }
+        }
         const { buffer,elements,targetKeys,finalAddress,audit,sourceHost,truncated,system,fixStudio,fixImages }=snapshot
         const identity={pageKey:pageKey(req.user.id,publicURL(url).href), finalKey:pageKey(req.user.id,finalAddress)}
         const verification=await autoVerify(req.user.id,identity,device,snapshot,started).catch(error=>{
@@ -36,7 +49,7 @@ async function captureDesign(req, res) {
             captureGroup,
             truncated,
             captureElements: elements,
-        },verification)
+        },verification,uploads.get(buffer))
     }
     if (req.body?.background === true) {
         const job = require("../services/captureJobs").start(req.user.id, run)
@@ -59,13 +72,25 @@ async function createDesign(req, res) {
     }
 }
 
-async function storeDesign(owner, buffer, extension, title, capture = {},verification) {
+function uploadImage(buffer, extension) {
+    return imagekit.files.upload({
+        file: buffer.toString("base64"),
+        fileName: randomUUID() + "." + extension,
+    })
+}
+
+async function rollback(upload) {
+    if (upload?.fileId) {
+        await imagekit.files.delete(upload.fileId)
+            .catch((error) => failure("upload_rollback_failed", error))
+    }
+}
+
+async function storeDesign(owner, buffer, extension, title, capture = {},verification, pending) {
     let upload
     try {
-        upload = await imagekit.files.upload({
-            file: buffer.toString("base64"),
-            fileName: randomUUID() + "." + extension,
-        })
+        upload = await (pending || uploadImage(buffer, extension))
+        if (upload.error) throw upload.error
         if (!upload.fileId || !upload.url) throw new Error("Incomplete ImageKit response")
 
         const design = await designModel.create({
@@ -86,11 +111,7 @@ async function storeDesign(owner, buffer, extension, title, capture = {},verific
         delete result.captureGroup
         return { message: "Design created successfully", design: result, verification }
     } catch (err) {
-        if (upload?.fileId) {
-            await imagekit.files
-                .delete(upload.fileId)
-                .catch((error) => failure("upload_rollback_failed", error))
-        }
+        await rollback(upload)
         failure("upload_failed", err)
         throw new CaptureError("Failed to upload design", 500)
     }

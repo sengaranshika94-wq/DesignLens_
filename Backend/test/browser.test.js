@@ -41,3 +41,36 @@ test("hosted capture avoids a second browser unless explicitly enabled", () => {
     assert.equal(useLighthouse({ RENDER: "true" }), false)
     assert.equal(useLighthouse({ RENDER: "true", ENABLE_LIGHTHOUSE: "true" }), true)
 })
+
+test("fix preview retries a stale frame and restores the original styles", async () => {
+    const { renderFixes } = require("../src/services/fixStudio")
+    const original = Buffer.from("before"), changed = Buffer.from("after")
+    const frames = [original, changed]
+    const page = {
+        screenshot: async () => frames.shift(),
+        waitForTimeout: async () => {},
+    }
+    const styles = new Map()
+    const node = {
+        isConnected: true,
+        getAttribute: () => null,
+        removeAttribute: () => styles.clear(),
+        style: { setProperty: (key, value) => styles.set(key, value) },
+        getBoundingClientRect() {
+            assert.equal(styles.get("transition"), "none")
+            assert.equal(styles.get("font-size"), "14px")
+            return { left: 10, top: 10, width: 20, height: 20 }
+        },
+    }
+    const entries = {
+        evaluateHandle(fn, args) {
+            const result = fn([{ node }], args)
+            return { evaluate: callback => callback(result), dispose: () => {} }
+        },
+    }
+    const elements = [{ index: 0, label: "Small caption", tag: "p", metrics: { font: 9 }, x: 20, y: 20 }]
+    const result = await renderFixes(page, entries, elements, { width: 100, height: 100 }, original, 100)
+    assert.equal(result.fixImages[1], changed)
+    assert.deepEqual(result.fixStudio.variants[1], [{ x: 20, y: 20 }])
+    assert.equal(styles.size, 0)
+})

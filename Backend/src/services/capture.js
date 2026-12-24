@@ -306,7 +306,7 @@ function cleanElements(raw, includeIndex=false) {
     }))
 }
 
-async function render(input, signal, device, verifyOnly, progress, lightweight) {
+async function render(input, signal, device, verifyOnly, progress, lightweight, onScreenshot) {
     progress(lightweight ? "retry" : "loading")
     if(!verifyOnly)warmUp()
     const mobile = device === "mobile"
@@ -439,6 +439,7 @@ async function render(input, signal, device, verifyOnly, progress, lightweight) 
         await checkContent(buffer, state)
         await checkBackgrounds(buffer, elements)
         if(verifyOnly)return {elements,targetKeys,finalAddress,truncated:full>height}
+        onScreenshot?.(buffer)
         progress("previews")
         const studio=await renderFixes(page,entries,elements,{x:0,y:0,width,height},buffer,viewport.width).catch(error=>{
             failure("fix_studio_unavailable",error)
@@ -455,7 +456,7 @@ async function render(input, signal, device, verifyOnly, progress, lightweight) 
     }
 }
 
-async function captureWebsite(input, device = "desktop",verifyOnly=false, onProgress = () => {}) {
+async function captureWebsite(input, device = "desktop",verifyOnly=false, onProgress = () => {}, onScreenshot) {
     if (device !== "desktop" && device !== "mobile") throw new CaptureError("Choose desktop or mobile.")
     publicURL(input)
     if (busy) throw new CaptureError("Another page is being captured. Please retry shortly.", 429)
@@ -472,7 +473,7 @@ async function captureWebsite(input, device = "desktop",verifyOnly=false, onProg
         }
         for (const lightweight of [false, true]) {
             try {
-                const snapshot = await render(input, controller.signal, device,verifyOnly, progress, lightweight)
+                const snapshot = await render(input, controller.signal, device,verifyOnly, progress, lightweight, onScreenshot)
                 progress("saving")
                 if (lightweight && snapshot.audit) snapshot.audit.lightweight = true
                 return snapshot

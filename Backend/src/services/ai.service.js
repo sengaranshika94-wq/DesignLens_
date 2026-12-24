@@ -9,6 +9,7 @@ async function analyzeDesign(imageBuffer, mimeType, elements = [], device, backg
     const request = {
         config: {
             temperature: 0,
+            seed: 42,
             responseMimeType: "application/json",
 
             responseSchema: {
