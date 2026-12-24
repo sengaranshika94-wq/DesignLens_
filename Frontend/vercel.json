@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://designlens-bf97.onrender.com/api/$1"
+      "destination": "https://designlens-api-nszcrp.vercel.app/api/$1"
     },
     {
       "source": "/(.*)",

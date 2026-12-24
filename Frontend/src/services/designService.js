@@ -6,6 +6,21 @@ export async function getDesigns() {
 }
 
 export async function createDesign(file, title) {
+  // Vercel Hobby accepts 4.5 MB per request. Preserve the 10 MB screenshot limit.
+  if (file.size > 4 * 1024 * 1024) {
+    const step = 3 * 1024 * 1024;
+    let id = 'new';
+    for (let offset = 0; offset < file.size; offset += step) {
+      const final = offset + step >= file.size;
+      const part = file.slice(offset, offset + step, file.type);
+      const response = await api.post('/designs/parts/' + id + '/' + offset / step, part, {
+        headers: { 'Content-Type': file.type, ...(final && { 'X-Design-Name': encodeURIComponent(title) }) },
+        params: final ? { final: '1' } : {},
+      });
+      if (final) return response.data;
+      id = response.data.id;
+    }
+  }
   // FormData is required because we're sending a file
   const formData = new FormData();
 
