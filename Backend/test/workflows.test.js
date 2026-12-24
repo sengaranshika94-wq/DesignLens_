@@ -808,6 +808,21 @@ test("model output cannot override preview CSS or introduce arbitrary declaratio
     assert.deepEqual(aiFix.styles,{gap:"12px"})
 })
 
+test("code generation retries a dropped socket and an incomplete model response", async t => {
+    const { generate } = require("../src/services/codeGenerator")
+    let calls = 0
+    t.mock.method(ai.models, "generateContent", async () => {
+        calls++
+        if (calls === 1) throw new Error("fetch failed", { cause: { code: "ECONNRESET" } })
+        if (calls === 2) return { text: '{"fixes":[]}' }
+        return { text: '{"fixes":[{"key":"action:0","name":"caption"}]}' }
+    })
+    const fixed = { "font-size": "14px" }
+    const [result] = await generate([{ key: "action:0", fixed }], "desktop")
+    assert.deepEqual(result.styles, fixed)
+    assert.equal(calls, 3)
+})
+
 test("code generation recovers from a 503 followed by a timeout",async t=>{
     const {generate}=require("../src/services/codeGenerator")
     let count=0

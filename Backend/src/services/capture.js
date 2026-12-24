@@ -312,25 +312,14 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
     const mobile = device === "mobile"
     const viewport = viewports[device]
     const read = createReader(signal, mobile ? mobileAgent : undefined)
-    const { url, response } = await read(input, "text/html,application/xhtml+xml").catch(error => {
-        if (error instanceof CaptureError || signal.aborted) throw error
-        failure("capture_connection_failed", error)
-        throw new CaptureError("Could not connect to this website. Try again or upload a screenshot.", 422)
-    })
-    if (
-        response.status !== 200 ||
-        !/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers["content-type"])
-    ) {
-        throw new CaptureError(
-            "The website did not return a public HTML page. Try a screenshot instead.",
-            422,
-        )
-    }
     signal.throwIfAborted()
-    const browser = await chromium.launch({
+    // Start the checked HTML request during browser startup. Never navigate
+    // outside the intercepted context, even on a cold start.
+    const documentRequest = read(input, "text/html,application/xhtml+xml").catch(error => ({ error }))
+    const launch = () => chromium.launch({
         headless: true,
         chromiumSandbox: true,
-        timeout: 12000,
+        timeout: 20000,
         channel:
             process.env.CAPTURE_BROWSER ||
             (process.platform === "win32" && !existsSync(chromium.executablePath()) ? "chrome" : undefined),
@@ -340,6 +329,12 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-background-networking",
         ],
+    })
+    const browser = await launch().catch(error => {
+        if (signal.aborted || !/timeout|timed out|browser has been closed|EAGAIN/i.test(error.message))
+            throw error
+        progress("retry")
+        return launch()
     }).catch(error => {
         const reason = /executable doesn't exist|executable.*not found/i.test(error.message)
             ? "missing_browser"
@@ -361,6 +356,16 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
     signal.addEventListener("abort", close, { once: true })
     try {
         signal.throwIfAborted()
+        const { url, response, error } = await documentRequest
+        if (error) {
+            if (error instanceof CaptureError || signal.aborted) throw error
+            failure("capture_connection_failed", error)
+            throw new CaptureError("Could not connect to this website. Try again or upload a screenshot.", 422)
+        }
+        if (response.status !== 200 ||
+            !/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers["content-type"])) {
+            throw new CaptureError("The website did not return a public HTML page. Try a screenshot instead.", 422)
+        }
         const context = await browser.newContext({
             viewport,
             ...(mobile ? { isMobile: true, hasTouch: true, userAgent: mobileAgent } : {}),

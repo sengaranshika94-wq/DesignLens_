@@ -35,8 +35,10 @@ async function withGeminiRetry(
             return response
         } catch (error) {
             const status = Number(error?.status || error?.response?.status || error?.error?.code)
-            const timedOut = ["AbortError", "TimeoutError"].includes(error?.name)
-            if (!timedOut && !transient.has(status)) throw error
+            const interrupted = ["AbortError", "TimeoutError"].includes(error?.name) ||
+                ["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]
+                    .includes(error?.cause?.code || error?.code)
+            if (!interrupted && !transient.has(status)) throw error
             cause = error
             retryAfter = retryDelay(error)
             const delay = Math.max(

@@ -26,13 +26,15 @@ test("browser launch failures return a service error without leaking internal pa
         response: { status: 200, headers: { "content-type": "text/html" } },
     }))
     t.mock.method(require("../src/services/siteAudit"), "warmUp", () => {})
-    t.mock.method(require("playwright").chromium, "launch", async options => {
+    const launch = t.mock.method(require("playwright").chromium, "launch", async options => {
         assert.equal(options.chromiumSandbox, true)
+        if (launch.mock.callCount() === 0) throw new Error("Timeout launching browser")
         throw new Error("Executable doesn't exist at /private/path")
     })
     const { captureWebsite } = require("../src/services/capture")
     await assert.rejects(captureWebsite("https://example.com"), error =>
         error.status === 503 && error.message.includes("capture browser") && !error.message.includes("/private"))
+    assert.equal(launch.mock.callCount(), 2)
 })
 
 test("hosted capture avoids a second browser unless explicitly enabled", () => {

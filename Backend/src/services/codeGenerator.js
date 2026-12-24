@@ -106,25 +106,32 @@ async function generate(targets, device) {
         ". Data: " +
         JSON.stringify(targets)
     const response = await withGeminiRetry(
-        (model, timeout) =>
-            ai.models.generateContent({
+        async (model, timeout) => {
+            const output = await ai.models.generateContent({
                 model,
                 contents: prompt,
                 config: {
                     temperature: 0,
-                    httpOptions: { timeout: Math.min(timeout, 25000) },
+                    httpOptions: { timeout: Math.min(timeout, 14000) },
                     responseMimeType: "application/json",
                     responseSchema: schema,
                 },
-            }),
+            })
+            let fixes
+            try {
+                fixes = JSON.parse(output.text).fixes
+            } catch {
+                // An interrupted JSON response can be retried on another model.
+            }
+            if (!Array.isArray(fixes) || !targets.every(t => fixes.some(f => f?.key === t.key)))
+                throw Object.assign(new Error("Incomplete code suggestions"), { status: 502 })
+            return fixes
+        },
         { maxAttempts: 3 },
     )
-    const result = JSON.parse(response.text)
-    if (!Array.isArray(result.fixes)) throw new Error("Missing code suggestions")
     const plain = (v) => (typeof v === "string" ? v.trim().slice(0, 300) : "")
     return targets.map((target) => {
-        const fix = result.fixes.find((item) => item?.key === target.key)
-        if (!fix) throw new Error("Incomplete code suggestions")
+        const fix = response.find((item) => item?.key === target.key)
         const name = typeof fix.name === "string" && /^[a-z][a-z-]{0,35}$/.test(fix.name) ? fix.name : "fix"
         // Never replace a tested preview with a model-proposed declaration.
         const styles = Object.keys(target.fixed).length ? target.fixed : sanitize(fix.declarations)
