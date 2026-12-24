@@ -112,7 +112,7 @@ async function generate(targets, device) {
                 contents: prompt,
                 config: {
                     temperature: 0,
-                    httpOptions: { timeout: Math.min(timeout, 14000) },
+                    httpOptions: { timeout: Math.min(timeout, 14000), retryOptions: { attempts: 1 } },
                     responseMimeType: "application/json",
                     responseSchema: schema,
                 },
@@ -123,7 +123,7 @@ async function generate(targets, device) {
             } catch {
                 // An interrupted JSON response can be retried on another model.
             }
-            if (!Array.isArray(fixes) || !targets.every(t => fixes.some(f => f?.key === t.key)))
+            if (!Array.isArray(fixes) || !targets.every((t) => fixes.some((f) => f?.key === t.key)))
                 throw Object.assign(new Error("Incomplete code suggestions"), { status: 502 })
             return fixes
         },

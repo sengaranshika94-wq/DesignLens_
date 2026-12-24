@@ -35,7 +35,7 @@ test("503 across every model can recover on the second pass", async (t) => {
     }, options)
     assert.equal(result, "done")
     assert.deepEqual(calls, ["a", "b", "a"])
-    assert.deepEqual(waits, [1000, 2000])
+    assert.deepEqual(waits, [10000])
 })
 
 test("single model honors retry-after, caps attempts, and skips the final wait", async (t) => {
@@ -46,7 +46,7 @@ test("single model honors retry-after, caps attempts, and skips the final wait",
         }, options),
         { code: "AI_TEMPORARILY_UNAVAILABLE", status: 503 },
     )
-    assert.deepEqual(waits, [4000, 4000])
+    assert.deepEqual(waits, [10000, 20000])
 })
 
 test("long Retry-After and nonretryable errors don't trigger extra calls", async (t) => {
@@ -77,5 +77,64 @@ test("slow 503s share one time budget with retries", async (t) => {
         }, options),
         { status: 503 },
     )
-    assert.deepEqual(timeouts, [45000, 45000, 45000, 8000])
+    assert.deepEqual(timeouts, [45000, 45000, 45000, 15000])
+})
+
+test("healthy fallback runs immediately and exhausted background attempts cover all models", async (t) => {
+    const { options, waits, advance } = setup(t, "a,b,c")
+    const calls = []
+    assert.equal(
+        await withGeminiRetry(
+            async (model) => {
+                calls.push(model)
+                advance(30000)
+                if (model !== "c") throw { status: 503 }
+                return "ok"
+            },
+            { ...options, maxAttempts: 3 },
+        ),
+        "ok",
+    )
+    assert.deepEqual(calls, ["a", "b", "c"])
+    assert.deepEqual(waits, [])
+})
+test("retired models fall through and all-retired configuration errors remain visible", async (t) => {
+    const { options } = setup(t)
+    const calls = []
+    assert.equal(
+        await withGeminiRetry(async (model) => {
+            calls.push(model)
+            if (model === "a") throw { status: 404 }
+            return "ok"
+        }, options),
+        "ok",
+    )
+    assert.deepEqual(calls, ["a", "b"])
+    await assert.rejects(
+        withGeminiRetry(async () => {
+            throw { status: 404 }
+        }, options),
+        { status: 404 },
+    )
+})
+test("Google RetryInfo cooldown is honored without delaying a healthy alternative", async (t) => {
+    const { options, waits } = setup(t)
+    assert.equal(
+        await withGeminiRetry(async (model) => {
+            if (model === "a")
+                throw {
+                    status: 429,
+                    message: JSON.stringify({
+                        error: {
+                            details: [
+                                { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "300s" },
+                            ],
+                        },
+                    }),
+                }
+            return "ok"
+        }, options),
+        "ok",
+    )
+    assert.deepEqual(waits, [])
 })

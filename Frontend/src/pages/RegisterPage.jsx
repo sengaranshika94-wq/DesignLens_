@@ -1,5 +1,5 @@
 import AuthCard from '@/components/AuthCard';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, Circle, ShieldCheck } from 'lucide-react';
 import { registerUser } from '@/services/authService';
@@ -14,6 +14,8 @@ export default function RegisterPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const requestId = useRef(null);
+  const submitting = useRef(false);
 
   const passwordRequirements = {
     minLength: formData.password.length >= 8,
@@ -47,6 +49,7 @@ export default function RegisterPage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    requestId.current = null;
 
     setFormData((previous) => ({
       ...previous,
@@ -58,6 +61,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting.current) return;
 
     setError('');
 
@@ -74,12 +78,17 @@ export default function RegisterPage() {
     }
 
     setLoading(true);
+    submitting.current = true;
+    requestId.current ||= crypto.randomUUID();
 
     try {
-      await registerUser({
-        username,
-        password: formData.password,
-      });
+      await registerUser(
+        {
+          username,
+          password: formData.password,
+        },
+        requestId.current,
+      );
 
       navigate('/login', {
         state: {
@@ -88,8 +97,12 @@ export default function RegisterPage() {
         },
       });
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to create your account. Please try again.');
+      setError(
+        err.response?.data?.message ||
+          'We couldn’t confirm signup. Try again with the same details to safely resume.',
+      );
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };

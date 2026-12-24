@@ -25,9 +25,32 @@ function getCookieOptions() {
     }
 }
 
+function registered(res, user) {
+    return res.status(201).json({
+        message: "Account created successfully.",
+        user: { id: user._id, username: user.username },
+    })
+}
+
+async function replayRegistration(username, password, requestId, res) {
+    if (!requestId) return false
+    const user = await userModel.findOne({ username, registrationRequestId: requestId }).select("+password")
+    if (!user || !(await bcrypt.compare(password, user.password))) return false
+    registered(res, user)
+    return true
+}
+
 async function registerController(req, res) {
     try {
-        const { username, password } = req.body ?? {}
+        const { username, password, requestId } = req.body ?? {}
+
+        if (
+            requestId !== undefined &&
+            (typeof requestId !== "string" ||
+                !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(requestId))
+        ) {
+            return res.status(400).json({ message: "Invalid signup request. Reload and try again." })
+        }
 
         if (!validAccountName(username)) {
             return res.status(400).json({
@@ -53,6 +76,7 @@ async function registerController(req, res) {
         const isUserExist = await userModel.findOne(nameConflict(cleanUsername))
 
         if (isUserExist) {
+            if (await replayRegistration(cleanUsername, password, requestId, res)) return
             return res.status(409).json({
                 message: "Account name already taken.",
             })
@@ -63,17 +87,21 @@ async function registerController(req, res) {
         const user = await userModel.create({
             username: cleanUsername,
             password: hash,
+            ...(requestId && { registrationRequestId: requestId }),
         })
 
-        return res.status(201).json({
-            message: "user registered successfully",
-            user: {
-                id: user._id,
-                username: user.username,
-            },
-        })
+        return registered(res, user)
     } catch (error) {
-        if (error.code === 11000) return res.status(409).json({ message: "Account name already taken." })
+        if (error.code === 11000) {
+            // A concurrent retry can lose the unique-name race after the first insert succeeded.
+            try {
+                const { username, password, requestId } = req.body
+                if (await replayRegistration(username.trim(), password, requestId, res)) return
+            } catch (replayError) {
+                failure("register_replay_error", replayError)
+            }
+            return res.status(409).json({ message: "Account name already taken." })
+        }
         failure("register_error", error)
 
         return res.status(500).json({
@@ -90,7 +118,8 @@ async function loginController(req, res) {
             typeof identifier !== "string" ||
             !identifier.trim() ||
             typeof password !== "string" ||
-            !password || bcrypt.truncates(password)
+            !password ||
+            bcrypt.truncates(password)
         ) {
             return res.status(400).json({
                 message: "identifier and password are required",
@@ -162,14 +191,33 @@ async function logoutController(req, res) {
             // One atomic update, retaining only unexpired revocations for other sessions.
             await userModel.updateOne(
                 { _id: session.id },
-                [{ $set: { revokedSessions: { $concatArrays: [
-                    { $filter: { input: { $ifNull: ["$revokedSessions", []] }, as: "revoked",
-                        cond: { $and: [
-                            { $gt: ["$$revoked.expiresAt", new Date()] },
-                            { $ne: ["$$revoked.id", { $literal: session.jti }] },
-                        ] } } },
-                    { $literal: [{ id: session.jti, expiresAt: new Date(session.exp * 1000) }] },
-                ] } } }],
+                [
+                    {
+                        $set: {
+                            revokedSessions: {
+                                $concatArrays: [
+                                    {
+                                        $filter: {
+                                            input: { $ifNull: ["$revokedSessions", []] },
+                                            as: "revoked",
+                                            cond: {
+                                                $and: [
+                                                    { $gt: ["$$revoked.expiresAt", new Date()] },
+                                                    { $ne: ["$$revoked.id", { $literal: session.jti }] },
+                                                ],
+                                            },
+                                        },
+                                    },
+                                    {
+                                        $literal: [
+                                            { id: session.jti, expiresAt: new Date(session.exp * 1000) },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ],
                 { updatePipeline: true, timestamps: false },
             )
         }

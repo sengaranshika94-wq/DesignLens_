@@ -609,7 +609,7 @@ test("temporary outage queues the saved image, then a single worker resumes it",
     t.mock.method(global, "fetch", async () => new Response(png, { headers: { "content-type": "image/png" } }))
     let calls = 0
     t.mock.method(ai.models, "generateContent", async () => {
-        if (!calls++) throw { status: 503, headers: { "retry-after": "300" } }
+        if (++calls <= 3) throw { status: 503, headers: { "retry-after": "300" } }
         return { text: '{"overallScore":71,"issues":[],"strengths":[]}' }
     })
     t.mock.method(analyses, "findOne", async () => null)
@@ -622,10 +622,10 @@ test("temporary outage queues the saved image, then a single worker resumes it",
     assert.equal(create.mock.callCount(), 0)
     const run = saved.runId
     await jobs.runDue()
-    assert.equal(calls, 1)
+    assert.equal(calls, 3)
     time += 301000
     await Promise.all([jobs.runDue(), jobs.runDue()])
-    assert.equal(calls, 2)
+    assert.equal(calls, 4)
     assert.equal(create.mock.callCount(), 1)
     assert.equal(create.mock.calls[0].arguments[0]._id, run)
     assert.equal(saved.status, "completed")

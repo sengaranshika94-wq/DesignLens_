@@ -137,7 +137,7 @@ async function layoutPreview(original, prompt) {
                     },
                 ],
                 config: {
-                    httpOptions: { timeout },
+                    httpOptions: { timeout, retryOptions: { attempts: 1 } },
                     responseMimeType: "application/json",
                     responseSchema: { type: "object", properties, required: Object.keys(properties) },
                 },
