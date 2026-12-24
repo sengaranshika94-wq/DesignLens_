@@ -77,6 +77,7 @@ async function claim(owner) {
 // The claim is durable at this point. Let History poll the original job
 // before the hosted proxy can close a long-running analysis request.
 async function respondWhileRunning(work, waitMs = 30000) {
+    if (process.env.VERCEL === "1") require("@vercel/functions").waitUntil(work.catch(() => {}))
     let timer
     try {
         return await Promise.race([
@@ -146,11 +147,12 @@ async function queue(job, retryCount, retryAt) {
     return result.matchedCount ? { queued: true, retryAt } : { superseded: true }
 }
 
-async function runDue() {
+async function runDue(owner) {
     if (Date.now() < unavailableUntil) return
     const analysisJob = randomUUID()
     const design = await designs.findOneAndUpdate(
         {
+            ...(owner ? { user: owner } : {}),
             runId: { $exists: true },
             $or: [
                 { status: "queued", retryAt: { $lte: new Date() } },

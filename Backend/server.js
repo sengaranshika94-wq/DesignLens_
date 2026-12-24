@@ -46,4 +46,5 @@ async function startServer() {
     }
 }
 
-startServer()
+if (process.env.VERCEL === "1") module.exports = require("./src/app")
+else startServer()

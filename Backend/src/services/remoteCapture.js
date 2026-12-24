@@ -55,7 +55,7 @@ function remoteQueue(address, secret) {
     if (
         endpoint.username ||
         endpoint.password ||
-        endpoint.pathname !== "/" ||
+        !["/", "/internal/renderer", "/internal/renderer/"].includes(endpoint.pathname) ||
         endpoint.search ||
         endpoint.hash ||
         !(endpoint.protocol === "https:" || (local && endpoint.protocol === "http:"))
@@ -70,7 +70,7 @@ function remoteQueue(address, secret) {
         publicURL(input)
         if (!["desktop", "mobile"].includes(device)) throw new CaptureError("Choose desktop or mobile.")
         try {
-            const response = await fetch(new URL("/capture", endpoint), {
+            const response = await fetch(new URL(endpoint.pathname.replace(/\/$/, "") + "/capture", endpoint), {
                 method: "POST",
                 redirect: "error",
                 headers: { authorization: "Bearer " + token, "content-type": "application/json" },
@@ -91,7 +91,7 @@ function remoteQueue(address, secret) {
                 } else if (event.type === "preview" && /^[1-9]\d*$/.test(event.mask) && data.length) {
                     fixImages[event.mask] = data
                 } else if (event.type === "error") {
-                    if (![400, 422, 429, 503].includes(event.status)) throw unavailable()
+                    if (![400, 422, 429, 500, 503].includes(event.status)) throw unavailable()
                     throw new CaptureError(event.message, event.status)
                 } else if (
                     event.type === "result" &&

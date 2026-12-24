@@ -16,7 +16,28 @@ const allowedOrigins = require("./config/runtime").origins()
 const mongoose = require("mongoose")
 app.disable("x-powered-by")
 app.use(requestLog)
-app.get("/api/health", (_req, res) => res.json({ status: "ok" }))
+const serverless = process.env.VERCEL === "1"
+app.get("/api/health", (_req, res) => res.json({ status: "ok", ...(serverless ? { runtime: "vercel" } : {}) }))
+if (serverless) {
+    let connecting
+    app.use(async (_req, res, next) => {
+        if (mongoose.connection.readyState !== 1) {
+            try {
+                connecting ??= require("./config/database")().finally(() => { connecting = null })
+                await connecting
+            } catch (error) {
+                failure("database_connection_failed", error)
+                return res.status(503).json({ message: "Database temporarily unavailable." })
+            }
+        }
+        next()
+    })
+} else if (process.env.RENDER === "true" && !process.env.CAPTURE_WORKER_URL) {
+    // During cutover Render can still serve existing clients alongside the authenticated renderer.
+    app.use("/internal/renderer", require("./workerApp").workerApp(
+        require("./services/capture"), require("./config/rendererKey")(),
+    ))
+}
 app.get("/api/ready", async (_req, res) => {
     res.set("Cache-Control", "no-store")
     try {
@@ -41,7 +62,7 @@ const corsOptions = {
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     exposedHeaders: ["X-Request-Id", "Retry-After"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Design-Name"],
 }
 
 app.use(cors(corsOptions))

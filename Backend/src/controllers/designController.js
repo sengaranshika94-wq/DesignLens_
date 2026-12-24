@@ -52,7 +52,7 @@ async function captureDesign(req, res) {
         },verification,uploads.get(buffer))
     }
     if (req.body?.background === true) {
-        const job = require("../services/captureJobs").start(req.user.id, run)
+        const job = await require("../services/captureJobs").start(req.user.id, run)
         return res.status(202).json({ job, stage: "loading" })
     }
     try {

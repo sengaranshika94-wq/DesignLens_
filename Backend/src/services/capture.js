@@ -120,5 +120,7 @@ function createQueue({ spawn = () => new Worker(require.resolve("./browserWorker
 
 const queue = process.env.CAPTURE_WORKER_URL
     ? require("./remoteCapture").remoteQueue(process.env.CAPTURE_WORKER_URL, process.env.CAPTURE_WORKER_TOKEN)
-    : createQueue()
+    : process.env.VERCEL === "1"
+      ? { async captureWebsite() { throw new CaptureError("Capture worker is not configured.", 503) }, stop() {} }
+      : createQueue()
 module.exports = { ...queue, createQueue }

@@ -90,6 +90,12 @@ function pipeline(user, { q, category, skip, limit }, dashboard) {
 }
 
 async function getHistory(req, res) {
+    if (process.env.VERCEL === "1") {
+        // A history refresh can recover a due retry even when the rendering host sleeps.
+        const { failure } = require("../config/log")
+        require("@vercel/functions").waitUntil(require("./analysisJobs").runDue(req.user.id)
+            .catch(error => failure("retry_failed", error)))
+    }
     const dashboard = req.route.path === "/dashboard"
     const paging = dashboard ? { page: 1, skip: 0, limit: 7, category: "All" } : req.paging
     const [result] = await designs.aggregate(pipeline(req.user.id, paging, dashboard)).allowDiskUse(true)

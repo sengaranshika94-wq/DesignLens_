@@ -166,8 +166,12 @@ async function readFix(req, res) {
         ))
     const data = design?.fixImages?.[mask]
     if (!data) return res.sendStatus(404)
-    res.set("Cache-Control", "private, no-store")
-        .type("image/jpeg")
-        .send(Buffer.isBuffer(data) ? data : Buffer.from(data.buffer))
+    res.set("Cache-Control", "private, no-store").type("image/jpeg")
+    const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer)
+    if (process.env.VERCEL === "1" && bytes.length > 4000000) {
+        res.write(bytes)
+        return res.end()
+    }
+    return res.send(bytes)
 }
 module.exports = { plan, renderFixes, readFix }

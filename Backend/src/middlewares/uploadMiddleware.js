@@ -42,3 +42,4 @@ module.exports = function uploadScreenshot(req, res, next) {
         res.status(400).json({ message: "Provide one screenshot and a design name." })
     })
 }
+module.exports.validate = validate

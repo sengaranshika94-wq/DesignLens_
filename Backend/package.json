@@ -25,6 +25,7 @@
   "dependencies": {
     "@google/genai": "^2.19.0",
     "@imagekit/nodejs": "^7.11.0",
+    "@vercel/functions": "^4.0.8",
     "axe-core": "^4.14.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",

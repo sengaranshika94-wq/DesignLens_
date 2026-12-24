@@ -1,3 +1,6 @@
 node_modules
 .env
 1.txt
+.vercel
+.env*
+!.env.example

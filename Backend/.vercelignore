@@ -1,0 +1,6 @@
+.env
+.env.*
+.vercel
+node_modules
+test
+1.txt
