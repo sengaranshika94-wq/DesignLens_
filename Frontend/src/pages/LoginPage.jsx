@@ -1,3 +1,4 @@
+import Logo from '@/components/Logo';
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -72,12 +73,7 @@ export default function LoginPage() {
       >
         {/* Header */}
         <div className="mb-8 text-center">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground"
-          >
-            Design<span className="text-primary">Lens</span>
-          </Link>
+          <Logo size="lg" className="mx-auto flex" />
 
           <div className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-primary" />

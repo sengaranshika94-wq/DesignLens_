@@ -1,88 +1,135 @@
-import { motion } from 'framer-motion';
-import { Upload, ScanLine, CheckCircle2 } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, Check, Monitor, Smartphone, Sparkles, Undo2 } from 'lucide-react';
+import { Sculpture } from './ProductPreview';
 
-const steps = [
-  {
-    number: '01',
-    title: 'Add a design',
-    description: 'Paste a public website URL or upload a screenshot.',
-    icon: Upload,
-  },
-  {
-    number: '02',
-    title: 'AI Analysis',
-    description:
-      'DesignLens evaluates visual hierarchy, typography, spacing, color, accessibility and UX.',
-    icon: ScanLine,
-  },
-  {
-    number: '03',
-    title: 'Improve',
-    description:
-      'Select numbered markers to review each finding and suggested change.',
-    icon: CheckCircle2,
-  },
+const findings = [
+  { label: 'Low text contrast', fix: 'Darken text', gain: 8 },
+  { label: 'Unclear button label', fix: 'Rename button', gain: 6 },
 ];
 
-export default function HowItWorks() {
+function Step({ number, title, description, children }) {
   return (
-    <section id="how-it-works" className="relative border-b border-border py-20 lg:py-28">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <motion.h2
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
-            className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
-          >
-            How it works
-          </motion.h2>
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="mt-3 text-muted-foreground"
-          >
-            Go from a website or screenshot to specific design changes.
-          </motion.p>
-        </div>
-
-        <div className="mt-14 grid gap-6 md:grid-cols-3">
-          {steps.map((step, i) => (
-            <motion.div
-              key={step.number}
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-50px' }}
-              transition={{ duration: 0.5, delay: i * 0.15 }}
-              whileHover={{ y: -5 }}
-              className="group relative overflow-hidden rounded-xl border border-border bg-card p-7 transition-shadow hover:shadow-lg"
-            >
-              {/* Connecting line for desktop */}
-              {i < steps.length - 1 && (
-                <div className="absolute right-0 top-1/2 hidden h-px w-12 translate-x-full bg-gradient-to-r from-border to-transparent md:block" />
-              )}
-
-              <div className="mb-5 flex items-center justify-between">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform group-hover:scale-110">
-                  <step.icon className="h-6 w-6" />
-                </div>
-                <span className="font-mono text-4xl font-bold text-secondary-foreground/30">
-                  {step.number}
-                </span>
-              </div>
-              <h3 className="mb-2 text-xl font-semibold text-foreground">
-                {step.title}
-              </h3>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {step.description}
-              </p>
-            </motion.div>
-          ))}
-        </div>
+    <li className="dl-step">
+      <div className="dl-stage">{children}</div>
+      <div className="p-6">
+        <h3 className="mb-2 flex items-baseline gap-3 text-[22px] font-semibold tracking-tight">
+          <span className="font-mono text-base font-medium text-primary">0{number}</span>
+          {title}
+        </h3>
+        <p>{description}</p>
       </div>
+    </li>
+  );
+}
+
+export default function HowItWorks() {
+  const [mobile, setMobile] = useState(false);
+  const [selected, select] = useState(0);
+  const [fixed, setFixed] = useState([false, false]);
+  const score = findings.reduce((sum, item, i) => sum + (fixed[i] ? item.gain : 0), 78);
+  const current = findings[selected];
+
+  function pin(i) {
+    return (
+      <button
+        type="button"
+        className="dl-marker"
+        data-fixed={fixed[i]}
+        aria-pressed={selected === i}
+        aria-label={'Inspect ' + findings[i].label.toLowerCase()}
+        onClick={() => select(i)}
+      >
+        {fixed[i] ? <Check size={14} /> : i + 1}
+      </button>
+    );
+  }
+
+  return (
+    <section id="how-it-works" className="dl-section">
+      <h2>How it works</h2>
+      <ol className="dl-steps">
+        <Step
+          number={1}
+          title="Start with a page"
+          description="Enter a URL or upload a screenshot. Try switching the sample between desktop and mobile."
+        >
+          <div key={String(mobile)} className="dl-mini-site" data-phone={mobile}>
+            <strong>Forma®</strong>
+            <Sculpture />
+          </div>
+          <div className="dl-switch">
+            {[Monitor, Smartphone].map((Icon, i) => (
+              <button
+                type="button"
+                key={i ? 'mobile' : 'desktop'}
+                aria-label={i ? 'Mobile sample' : 'Desktop sample'}
+                className="dl-device"
+                aria-pressed={mobile === Boolean(i)}
+                onClick={() => setMobile(Boolean(i))}
+              >
+                <Icon size={16} />
+                {i ? 'Mobile' : 'Desktop'}
+              </button>
+            ))}
+          </div>
+        </Step>
+        <Step
+          number={2}
+          title="Inspect the findings"
+          description="Select either marker to see the issue. The next card shows the suggested fix for your selection."
+        >
+          <div className="dl-mini-detail">
+            <div className="relative w-fit" style={{ color: fixed[0] ? '#464239' : '#928f88' }}>
+              Independent studio{pin(0)}
+            </div>
+            <div className="dl-sample-link">
+              {fixed[1] ? 'Explore work' : 'More'}
+              <ArrowUpRight size={14} />
+              {pin(1)}
+            </div>
+          </div>
+          <span aria-live="polite" className="text-base font-medium">
+            {fixed[selected] ? 'Preview applied' : current.label}
+          </span>
+        </Step>
+        <Step
+          number={3}
+          title="Check your fix"
+          description="Preview the change and its estimated impact. After updating your site, rescan to verify the fix."
+        >
+          <div className="flex items-center gap-4" aria-live="polite">
+            <div className="dl-meter" style={{ '--dl-score': score + '%' }}>
+              <strong key={score}>{score}</strong>
+            </div>
+            <div className="font-medium">
+              Sample score
+              <div className="text-sm text-muted-foreground">
+                {score === 78 ? 'Before fixes' : '+' + (score - 78) + ' projected'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="dl-action"
+            aria-pressed={fixed[selected]}
+            onClick={() =>
+              setFixed((previous) => previous.map((value, i) => (i === selected ? !value : value)))
+            }
+          >
+            {fixed[selected] ? (
+              <>
+                <Undo2 size={17} />
+                Undo change
+              </>
+            ) : (
+              <>
+                <Sparkles size={17} />
+                {current.fix}
+              </>
+            )}
+          </button>
+        </Step>
+      </ol>
     </section>
   );
 }

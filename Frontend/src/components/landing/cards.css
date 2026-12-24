@@ -1,0 +1,207 @@
+.dl-steps,
+.dl-explorer {
+  display: grid;
+  gap: 20px;
+  margin-top: 36px;
+}
+.dl-steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dl-step,
+.dl-report-example,
+.dl-report-option {
+  border: 1px solid hsl(var(--border));
+  border-radius: 18px;
+  background: hsl(var(--background));
+}
+.dl-step {
+  overflow: hidden;
+}
+.dl-step:hover,
+.dl-step:focus-within {
+  border-color: hsl(var(--primary) / 0.5);
+}
+.dl-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  min-height: 216px;
+  border-bottom: 1px solid hsl(var(--border));
+  background:
+    radial-gradient(hsl(var(--primary) / 0.15) 0.85px, transparent 1px) 0 0 / 14px 14px,
+    hsl(var(--accent));
+}
+.dl-mini-site,
+.dl-mini-detail {
+  position: relative;
+  background: #f3f0e9;
+  color: #211e1b;
+  border-radius: 12px;
+  box-shadow:
+    0 8px 16px -9px #14120f40,
+    inset 0 0 0 1px #0001;
+}
+.dl-mini-site {
+  width: min(75%, 212px);
+  height: 112px;
+  overflow: hidden;
+  padding: 13px;
+  letter-spacing: -0.06em;
+}
+.dl-mini-site .dl-sculpture {
+  width: 75%;
+  top: 56%;
+  right: -9%;
+}
+.dl-mini-site[data-phone="true"] {
+  width: 76px;
+  border: 3px solid #24262c;
+  font-size: 13px;
+  padding: 6px;
+}
+.dl-mini-site[data-phone="true"] .dl-sculpture {
+  width: 105%;
+  top: 66%;
+  right: -6%;
+}
+.dl-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--secondary));
+}
+.dl-switch button {
+  padding: 9px;
+}
+.dl-mini-detail {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+  width: min(90%, 240px);
+  padding: 19px 16px;
+}
+.dl-mini-detail > div:first-child .dl-marker {
+  right: -36px;
+}
+.dl-stage .dl-meter {
+  height: 86px;
+  width: 86px;
+}
+.dl-stage .dl-meter strong {
+  width: 74px;
+  height: 74px;
+  font-size: 30px;
+}
+.dl-stage .dl-action {
+  height: 44px;
+}
+.dl-explorer {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 32px;
+}
+.dl-report-option {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  min-height: 80px;
+  text-align: left;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.dl-report-option:hover {
+  background: hsl(var(--secondary));
+}
+.dl-report-option[aria-pressed="true"] {
+  background: hsl(var(--accent));
+  border-color: hsl(var(--primary) / 0.55);
+}
+.dl-report-example {
+  padding: clamp(20px, 3vw, 36px);
+  background: hsl(var(--secondary));
+  min-height: 356px;
+}
+.dl-bar {
+  transform-origin: left;
+}
+@keyframes dl-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dl-step,
+  .dl-report-option {
+    transition:
+      transform 0.2s,
+      border-color 0.2s,
+      background 0.2s;
+  }
+  .dl-report-example > div,
+  .dl-mini-site {
+    animation: dl-rise 0.3s ease-out;
+  }
+  .dl-bar {
+    animation: dl-grow 0.6s ease-out;
+  }
+  .dl-report-option[aria-pressed="true"] svg:last-child {
+    transform: translateX(4px);
+  }
+  @media (hover: hover) {
+    .dl-step:hover {
+      transform: translateY(-4px);
+    }
+    .dl-report-option:hover {
+      transform: translateX(3px);
+    }
+  }
+}
+@media (max-width: 940px) {
+  .dl-steps {
+    grid-template-columns: 1fr;
+  }
+  .dl-step {
+    display: grid;
+    grid-template-columns: 42% 1fr;
+    align-items: center;
+  }
+  .dl-stage {
+    height: 100%;
+    border-bottom: 0;
+    border-right: 1px solid hsl(var(--border));
+  }
+  .dl-explorer {
+    gap: 16px;
+  }
+}
+@media (max-width: 760px) {
+  .dl-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dl-report-option {
+    min-height: 58px;
+    padding: 14px;
+    gap: 12px;
+    font-size: 16px;
+  }
+  .dl-report-example {
+    min-height: 0;
+  }
+}
+@media (max-width: 640px) {
+  .dl-step {
+    display: block;
+  }
+  .dl-stage {
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .dl-steps,
+  .dl-explorer {
+    margin-top: 24px;
+  }
+}

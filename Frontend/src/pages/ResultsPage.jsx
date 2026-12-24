@@ -1,3 +1,4 @@
+import Logo from '@/components/Logo';
 import FixTracker, { VerificationSummary } from '@/components/FixTracker';
 import FixWorkbench from '@/components/FixWorkbench';
 import DesignSystem from '@/components/DesignSystem';
@@ -164,9 +165,7 @@ export default function ResultsPage() {
   if (token) {
     return (
       <main className="mx-auto min-h-screen max-w-7xl px-4 py-8 sm:px-8">
-        <Link to="/" className="mb-6 inline-block font-semibold text-primary">
-          DesignLens
-        </Link>
+        <Logo className="mb-6 flex" />
         {loading ? (
           <p role="status">Loading shared report...</p>
         ) : error || !analysis ? (
