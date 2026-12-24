@@ -4,14 +4,7 @@ import { UploadCloud, ImageIcon, X, Sparkles, ClipboardPaste } from 'lucide-reac
 import Button from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 
-export default function UploadZone({
-  onFileSelected,
-  onAnalyze,
-  retry = false,
-  onDemo,
-  className,
-  compact = false,
-}) {
+export default function UploadZone({ onFileSelected, onAnalyze, retry = false, className, compact = false }) {
   const inputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -96,11 +89,11 @@ export default function UploadZone({
                 <ImageIcon className="h-4 w-4" />
                 <span className="truncate max-w-[200px]">{fileName}</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => clearPreview()}>
                   <X className="h-3.5 w-3.5" /> Remove
                 </Button>
-                <Button size="sm" variant="gradient" onClick={onAnalyze}>
+                <Button size="sm" className="bg-[#304fe3] text-white hover:bg-[#233ac1]" onClick={onAnalyze}>
                   <Sparkles className="h-3.5 w-3.5" /> {retry ? 'Retry analysis' : 'Analyze'}
                 </Button>
               </div>
@@ -111,7 +104,7 @@ export default function UploadZone({
             <div
               className={cn(
                 'relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed transition-all duration-200',
-                compact ? 'px-6 py-8' : 'px-6 py-16',
+                compact ? 'px-6 py-8' : 'px-3 py-12 text-center sm:px-6',
                 isDragging
                   ? 'border-primary bg-primary/5 scale-[1.01]'
                   : 'border-border bg-card hover:border-primary/40 hover:bg-secondary/30',
@@ -154,18 +147,6 @@ export default function UploadZone({
                 >
                   <ImageIcon className="h-4 w-4" /> Browse files
                 </Button>
-                {onDemo && (
-                  <Button
-                    variant="gradient"
-                    size={compact ? 'sm' : 'default'}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDemo();
-                    }}
-                  >
-                    <Sparkles className="h-4 w-4" /> Try a Demo
-                  </Button>
-                )}
               </div>
               <div className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <ClipboardPaste className="h-3 w-3" />

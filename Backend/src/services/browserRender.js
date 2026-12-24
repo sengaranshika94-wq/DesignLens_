@@ -1,7 +1,7 @@
 const {identities}=require("./verification")
 const {sampleStyles,extract}=require("./designSystem")
 const {renderFixes}=require("./fixStudio")
-const { auditPage, warmUp } = require("./siteAudit")
+const { auditPage, warmUp, useLighthouse } = require("./siteAudit")
 const { chromium } = require("playwright")
 const { existsSync } = require("node:fs")
 const { createReader, publicURL, CaptureError } = require("./publicPage")
@@ -391,7 +391,10 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
             if (popup !== page) popup.close().catch(() => {})
         })
         await context.routeWebSocket(/.*/, (socket) => socket.close())
-        const resources = new Map([[url.href.split("#")[0],response]])
+        // Only Lighthouse replays asset bodies. Release them after fulfillment on small hosts.
+        const replay = !verifyOnly && useLighthouse()
+        const resources = new Map()
+        if (replay) resources.set(url.href.split("#")[0], response)
         let initial = true
         await context.route("**/*", async (route) => {
             const request = route.request()
@@ -410,7 +413,7 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
                     return await route.abort()
                 }
                 const asset = await read(request.url(), request.headers().accept)
-                resources.set(request.url(),asset.response)
+                if (replay) resources.set(request.url(), asset.response)
                 await route.fulfill(asset.response)
             } catch {
                 await route.abort().catch(() => {})

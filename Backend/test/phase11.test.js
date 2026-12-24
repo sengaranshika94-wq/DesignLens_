@@ -6,7 +6,7 @@ const jobs = require("../src/services/captureJobs")
 const handoff = require("../src/services/imageHandoff")
 const { checks } = require("../src/services/cssAudit")
 
-test("late content and scroll reveals settle before capture without exposing hidden UI", async t => {
+for (const lightweight of [false, true]) test(`late content and scroll reveals settle before capture (lightweight=${lightweight})`, async t => {
     const { chromium } = require("playwright")
     const { existsSync } = require("node:fs")
     const { motionControl, settlePage } = require("../src/services/rendering")
@@ -15,7 +15,7 @@ test("late content and scroll reveals settle before capture without exposing hid
     const browser = await chromium.launch({ channel, chromiumSandbox: true })
     try {
         const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
-        await page.addInitScript(motionControl, false)
+        await page.addInitScript(motionControl, lightweight)
         await page.route("https://example.com/", route => route.fulfill({
             contentType: "text/html; charset=utf-8",
             body: `<!doctype html><body>Loading…<script>
@@ -32,7 +32,7 @@ test("late content and scroll reveals settle before capture without exposing hid
             </script></body>`,
         }))
         await page.goto("https://example.com/")
-        await settlePage(page, 7200, false)
+        await settlePage(page, 7200, lightweight)
         assert.equal(await page.evaluate(() => scrollY), 0)
         assert.equal(await page.locator("section").evaluate(node => node.style.opacity), "1")
         assert.equal(await page.locator("footer").isVisible(), false)

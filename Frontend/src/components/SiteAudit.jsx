@@ -26,7 +26,7 @@ export default function SiteAudit({ design }) {
       <div>
         <h2 className="text-lg font-semibold">Browser audit</h2>
         {audit.lightweight && (
-          <p className="mt-2 text-sm">The first capture stalled. This retry reduced visual effects, so filters and shadows may differ.</p>
+          <p className="mt-2 text-sm">This capture used reduced visual effects. Filters and shadows may differ from the live page.</p>
         )}
         <p className="mt-1 text-sm text-muted-foreground">
           Lighthouse lab scores for the {design.device || 'desktop'} layout. Replayed resources exclude real

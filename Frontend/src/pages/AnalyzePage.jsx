@@ -7,20 +7,20 @@ import {
   Globe,
   ImageIcon,
   ScanLine,
-  Clock,
-  Settings,
-  Download,
+  ArrowUpRight,
+  MapPin,
+  Gauge,
   Sparkles,
 } from 'lucide-react';
 
-import Logo from '@/components/Logo';
+import DashboardLayout from '@/components/layout/DashboardLayout';
+import BrandWave from '@/components/BrandWave';
 import UploadZone from '@/components/UploadZone';
 import Button from '@/components/ui/Button';
-import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { createDesign, captureDesign } from '@/services/designService';
 import { analyzeDesign } from '@/services/analysisService';
-import { useAuth } from '@/context/AuthContext';
+
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -30,7 +30,6 @@ const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export default function AnalyzePage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [device, setDevice] = useState('desktop');
   const [stage, setStage] = useState('loading');
@@ -44,11 +43,6 @@ export default function AnalyzePage() {
   const [savedDesignId, setSavedDesignId] = useState(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState('');
-
-  const username = user?.username || 'User';
-
-  const initials =
-    username.length >= 2 ? username.slice(0, 2).toUpperCase() : username.slice(0, 1).toUpperCase();
 
   const switchInput = (next) => {
     if (next === isUrl) return;
@@ -133,7 +127,7 @@ export default function AnalyzePage() {
       const both = isUrl && device === 'both';
       const batch = both ? pair || { group: crypto.randomUUID() } : null;
       const queue = both ? (batch.desktop ? ['mobile'] : ['desktop', 'mobile']) : [device];
-      const verification=[...(batch?.verification||[])];
+      const verification = [...(batch?.verification || [])];
       let queued = Boolean(batch?.queued);
       let desktopTask = batch?.desktopTask;
       let designId = savedDesignId;
@@ -145,7 +139,7 @@ export default function AnalyzePage() {
           const uploaded = isUrl
             ? await captureDesign(url.trim(), trimmedTitle, current, batch?.group, setStage)
             : await createDesign(selectedFile, trimmedTitle);
-          if(uploaded.verification)verification.push(uploaded.verification);
+          if (uploaded.verification) verification.push(uploaded.verification);
           designId = uploaded?.design?._id;
           if (!designId) throw new Error('Missing design ID after upload.');
           setSavedDesignId(designId);
@@ -154,12 +148,14 @@ export default function AnalyzePage() {
         // Keep the desktop outcome across a mobile retry without submitting twice.
         if (both && current === 'desktop') {
           desktopTask = analyzeDesign(designId).then(
-            result => {
+            (result) => {
               const id = result?.analysis?._id;
               const pending = Boolean(result?.queued || !id);
-              setPair(previous => previous?.group === batch.group
-                ? { ...previous, desktop: id || true, queued: pending }
-                : previous);
+              setPair((previous) =>
+                previous?.group === batch.group
+                  ? { ...previous, desktop: id || true, queued: pending }
+                  : previous,
+              );
               return pending;
             },
             () => true, // History exposes failed or interrupted desktop jobs for retry.
@@ -174,14 +170,18 @@ export default function AnalyzePage() {
         const id = response?.analysis?._id;
         queued ||= Boolean(response?.queued);
         if (!id && !response?.queued) throw new Error('Analysis completed but no analysis ID was returned.');
-        navigate(queued ? '/history' : '/results/' + id,{state:{verification}});
+        navigate(queued ? '/history' : '/results/' + id, { state: { verification } });
       }
     } catch (err) {
       if (err.response?.status === 404) setSavedDesignId(null);
       setError(
         err.response?.data?.error ||
           err.response?.data?.message ||
-          err.message ||
+          ([502, 503, 504].includes(err.response?.status)
+            ? 'The analysis service is temporarily unavailable. Check History before retrying in a few minutes.'
+            : err.response?.status === 429
+              ? 'Too many requests. Please wait a few minutes before trying again.'
+              : err.message) ||
           'Something went wrong while analyzing your design.',
       );
 
@@ -190,296 +190,244 @@ export default function AnalyzePage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-lg sm:px-6">
-        <div className="flex items-center gap-3 lg:gap-6">
-          <Logo to="/dashboard" />
-
-          <nav className="flex items-center gap-1">
-            <span
-              aria-current="page"
-              className="hidden md:flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary"
-            >
-              <ScanLine className="h-4 w-4" />
-              Analyze
-            </span>
-
-            <button
-              type="button"
-              onClick={() => navigate('/history')}
-              className="flex items-center gap-2 rounded-lg px-1.5 md:px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Clock className="h-4 w-4" />
-              <span className="sr-only md:not-sr-only">History</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              className="flex items-center gap-2 rounded-lg px-1.5 md:px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Settings className="h-4 w-4" />
-              <span className="sr-only md:not-sr-only">Settings</span>
-            </button>
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <ThemeToggle />
-
-          <div
-            className="hidden sm:flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-primary to-cyan-400 text-xs font-semibold text-white"
-            title={username}
-          >
-            {initials}
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:py-16">
-        {/* Page heading */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="text-center"
-        >
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            AI Design Audit
-          </div>
-
-          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-            Analyze your website
+    <DashboardLayout>
+      <div className="ws-overview">
+        <div className="ws-welcome">
+          <h1>
+            New <em>analysis</em>
           </h1>
-
-          <p className="mx-auto mt-3 max-w-lg text-muted-foreground">
-            Enter a public URL or upload a screenshot to get visual feedback and suggested changes.
-          </p>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className="mt-10"
-        >
-          {/* Error */}
-          {error && (
-            <motion.div
-              role="alert"
-              initial={{ opacity: 0, y: -5 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mb-5 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            >
-              {error}
-            </motion.div>
-          )}
-
-          <div hidden={isAnalyzing}>
-            <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1">
-              {['Website URL', 'Upload screenshot'].map((label, i) => (
-                <button
-                  type="button"
-                  key={label}
-                  aria-pressed={isUrl === (i === 0)}
-                  onClick={() => switchInput(i === 0)}
-                  className={cn(
-                    'flex items-center justify-center gap-2 rounded-lg px-2 py-3 text-xs font-semibold sm:text-sm',
-                    isUrl === (i === 0)
-                      ? 'bg-card text-primary shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {i === 0 ? <Globe size={16} /> : <ImageIcon size={16} />}
-                  {label}
-                </button>
-              ))}
-            </div>
-            {isUrl && (
-              <div className="mb-5 rounded-xl border border-border bg-card p-5">
-                <label htmlFor="websiteUrl" className="mb-2 block text-sm font-semibold">
-                  Website URL
-                </label>
-                <input
-                  id="websiteUrl"
-                  type="text"
-                  inputMode="url"
-                  autoComplete="url"
-                  spellCheck={false}
-                  value={url}
-                  readOnly={Boolean(savedDesignId || pair?.desktop)}
-                  maxLength={2048}
-                  placeholder="https://example.com"
-                  onChange={(event) => {
-                    setUrl(event.target.value);
-                    setError('');
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') handleAnalyze();
-                  }}
-                  className="w-full rounded-lg border border-border bg-background px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <fieldset className="mt-5" disabled={Boolean(savedDesignId || pair?.desktop)}>
-                  <legend className="mb-2 text-sm font-semibold">Capture device</legend>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      ['desktop', 'Desktop', '1440 px', Monitor],
-                      ['mobile', 'Mobile', '390 px', Smartphone],
-                      ['both', 'Both', '2 reports', MonitorSmartphone],
-                    ].map(([value, label, hint, Icon]) => (
-                      <label
-                        key={value}
-                        className={cn(
-                          'flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-xl border px-1 py-3 text-xs transition focus-within:ring-2 focus-within:ring-primary',
-                          device === value
-                            ? 'border-primary bg-primary/5 text-primary'
-                            : 'border-border hover:bg-secondary',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          className="sr-only"
-                          name="device"
-                          value={value}
-                          checked={device === value}
-                          onChange={() => {
-                            setDevice(value);
-                            setPair(null);
-                            setError('');
-                          }}
-                        />
-                        <Icon size={18} />
-                        <span className="font-semibold">{label}</span>
-                        <span className="text-muted-foreground">{hint}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                  {device === 'both' ? 'Runs two analyses and saves a separate report for each device. ' : ''}
-                  Captures up to 7,200 px of one public page. Use a screenshot for private pages. Avoid links
-                  with tokens or personal data. The capture is stored on ImageKit and analyzed by Gemini.
-                </p>
-              </div>
+        </div>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.85fr)_minmax(310px,1fr)]">
+          <section className="ws-card min-w-0 p-4 sm:p-8" aria-label="Design analysis">
+            {/* Error */}
+            {error && (
+              <motion.div
+                role="alert"
+                initial={{ opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-5 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {error}
+              </motion.div>
             )}
-            {/* Design name */}
-            <div className="mb-6 rounded-xl border border-border bg-card p-5">
-              <label htmlFor="designTitle" className="mb-2 block text-sm font-semibold text-foreground">
-                Design name {isUrl && '(optional)'}
-              </label>
 
-              <input
-                id="designTitle"
-                type="text"
-                value={title}
-                readOnly={Boolean(savedDesignId || pair?.desktop)}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setError('');
-                }}
-                maxLength={80}
-                placeholder={isUrl ? 'Defaults to the website domain' : 'e.g. Portfolio Homepage'}
-                className="w-full rounded-lg border border-border bg-background px-4 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/10"
-              />
-
-              <div className="mt-2 flex items-center justify-between gap-4">
-                <p className="text-xs text-muted-foreground">
-                  {savedDesignId
-                    ? 'Screenshot saved. Retry analysis without uploading again.'
-                    : 'Use a name you will recognize later in History.'}
-                </p>
-
-                <span className="shrink-0 text-xs text-muted-foreground">{title.length}/80</span>
+            <div hidden={isAnalyzing}>
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1">
+                {['Website URL', 'Upload screenshot'].map((label, i) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-label={label}
+                    aria-pressed={isUrl === (i === 0)}
+                    onClick={() => switchInput(i === 0)}
+                    className={cn(
+                      'flex items-center justify-center gap-2 rounded-lg px-2 py-3 text-sm font-semibold sm:text-base',
+                      isUrl === (i === 0)
+                        ? 'bg-card text-primary shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {i === 0 ? <Globe size={16} /> : <ImageIcon size={16} />}
+                    {i === 0 ? (
+                      label
+                    ) : (
+                      <span>
+                        <span className="hidden sm:inline">Upload </span>
+                        <span className="sm:lowercase">Screenshot</span>
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
-            </div>
-
-            {/* Upload */}
-            {isUrl ? (
-              <div className="flex flex-wrap gap-3">
-                <Button className="grow" size="lg" variant="gradient" onClick={handleAnalyze}>
-                  <ScanLine size={18} />
-                  {pair?.desktop
-                    ? 'Retry mobile'
-                    : savedDesignId
-                      ? 'Retry analysis'
-                      : device === 'both'
-                        ? 'Analyze both devices'
-                        : 'Analyze website'}
-                </Button>
-                {pair?.desktop && (
-                  <Button variant="outline" size="lg" onClick={() => navigate(pair.queued ? '/history' : '/results/' + pair.desktop)}>
-                    {pair.queued ? 'View queued desktop in History' : 'View desktop report'}
-                  </Button>
-                )}
-                {(savedDesignId || pair?.desktop) && (
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={() => {
-                      setPair(null);
-                      setSavedDesignId(null);
+              {isUrl && (
+                <div className="mb-6">
+                  <label htmlFor="websiteUrl" className="mb-2 block text-sm font-semibold">
+                    Website URL
+                  </label>
+                  <input
+                    id="websiteUrl"
+                    type="text"
+                    inputMode="url"
+                    autoComplete="url"
+                    spellCheck={false}
+                    value={url}
+                    readOnly={Boolean(savedDesignId || pair?.desktop)}
+                    maxLength={2048}
+                    placeholder="https://example.com"
+                    onChange={(event) => {
+                      setUrl(event.target.value);
                       setError('');
                     }}
-                  >
-                    New capture
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') handleAnalyze();
+                    }}
+                    className="w-full rounded-lg border border-border bg-background px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                  <fieldset className="mt-5" disabled={Boolean(savedDesignId || pair?.desktop)}>
+                    <legend className="mb-2 text-sm font-semibold">Capture device</legend>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        ['desktop', 'Desktop', '1440 px', Monitor],
+                        ['mobile', 'Mobile', '390 px', Smartphone],
+                        ['both', 'Both', '2 reports', MonitorSmartphone],
+                      ].map(([value, label, hint, Icon]) => (
+                        <label
+                          key={value}
+                          className={cn(
+                            'flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-xl border px-1 py-3 text-xs sm:text-sm transition focus-within:ring-2 focus-within:ring-primary',
+                            device === value
+                              ? 'border-primary bg-primary/5 text-primary'
+                              : 'border-border hover:bg-secondary',
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            className="sr-only"
+                            name="device"
+                            value={value}
+                            checked={device === value}
+                            onChange={() => {
+                              setDevice(value);
+                              setPair(null);
+                              setError('');
+                            }}
+                          />
+                          <Icon size={18} />
+                          <span className="font-semibold">{label}</span>
+                          <span className="text-muted-foreground">{hint}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <p className="mt-4 text-sm leading-5 text-muted-foreground">
+                    {device === 'both'
+                      ? 'Runs two analyses and saves a separate report for each device. '
+                      : ''}
+                    Captures up to 7,200 px of one public page. Use a screenshot for private pages. Avoid
+                    links with tokens or personal data. The capture is stored on ImageKit and analyzed by
+                    Gemini.
+                  </p>
+                </div>
+              )}
+              {/* Design name */}
+              <div className="mb-6">
+                <label htmlFor="designTitle" className="mb-2 block text-sm font-semibold text-foreground">
+                  Design name {isUrl && '(optional)'}
+                </label>
+
+                <input
+                  id="designTitle"
+                  type="text"
+                  value={title}
+                  readOnly={Boolean(savedDesignId || pair?.desktop)}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setError('');
+                  }}
+                  maxLength={80}
+                  placeholder={isUrl ? 'Defaults to the website domain' : 'e.g. Portfolio Homepage'}
+                  className="w-full rounded-lg border border-border bg-background px-4 py-3 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/10"
+                />
+
+                <div className="mt-2 flex items-center justify-between gap-4">
+                  <p className="text-xs text-muted-foreground">
+                    {savedDesignId
+                      ? 'Screenshot saved. Retry analysis without uploading again.'
+                      : 'Use a name you will recognize later in History.'}
+                  </p>
+
+                  <span className="shrink-0 text-xs text-muted-foreground">{title.length}/80</span>
+                </div>
+              </div>
+
+              {/* Upload */}
+              {isUrl ? (
+                <div className="flex flex-wrap gap-3">
+                  <Button className="ws-new grow" size="lg" onClick={handleAnalyze}>
+                    <ScanLine size={18} />
+                    {pair?.desktop
+                      ? 'Retry mobile'
+                      : savedDesignId
+                        ? 'Retry analysis'
+                        : device === 'both'
+                          ? 'Analyze both devices'
+                          : 'Analyze website'}
                   </Button>
-                )}
-              </div>
-            ) : (
-              <UploadZone
-                onFileSelected={handleFile}
-                retry={Boolean(savedDesignId)}
-                onAnalyze={handleAnalyze}
-                onDemo={handleDemo}
-              />
-            )}
-          </div>
-
-          {/* Real analysis loading state */}
-          {isAnalyzing && (
-            <AnalyzingState
-              stage={stage}
-              device={runningDevice}
-              both={device === 'both'}
-              isUrl={isUrl}
-              title={title.trim()}
-              uploaded={Boolean(savedDesignId)}
-            />
-          )}
-        </motion.div>
-
-        {/* Demo report */}
-        {!isAnalyzing && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            className="mt-8 flex flex-col items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
-                <Download className="h-4 w-4 text-muted-foreground" />
-              </div>
-
-              <div className="text-sm">
-                <p className="font-medium text-foreground">Want to see an example report?</p>
-
-                <p className="text-muted-foreground">
-                  Explore a sample DesignLens audit without uploading anything.
-                </p>
-              </div>
+                  {pair?.desktop && (
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      onClick={() => navigate(pair.queued ? '/history' : '/results/' + pair.desktop)}
+                    >
+                      {pair.queued ? 'View queued desktop in History' : 'View desktop report'}
+                    </Button>
+                  )}
+                  {(savedDesignId || pair?.desktop) && (
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      onClick={() => {
+                        setPair(null);
+                        setSavedDesignId(null);
+                        setError('');
+                      }}
+                    >
+                      New capture
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <UploadZone
+                  onFileSelected={handleFile}
+                  retry={Boolean(savedDesignId)}
+                  onAnalyze={handleAnalyze}
+                />
+              )}
             </div>
 
-            <Button variant="outline" size="sm" onClick={handleDemo}>
-              <Sparkles className="h-3.5 w-3.5" />
-              View Demo Report
-            </Button>
-          </motion.div>
-        )}
-      </main>
-    </div>
+            {/* Real analysis loading state */}
+            {isAnalyzing && (
+              <AnalyzingState
+                stage={stage}
+                device={runningDevice}
+                both={device === 'both'}
+                isUrl={isUrl}
+                title={title.trim()}
+                uploaded={Boolean(savedDesignId)}
+              />
+            )}
+          </section>
+          <aside className="ws-card relative overflow-hidden p-6 sm:p-8">
+            <BrandWave className="w-[36%]" />
+            <h2 className="relative max-w-[75%]">Inside your report</h2>
+            <ul className="my-7 grid gap-6">
+              {[
+                [Gauge, 'Design score', 'See how typography, color and layout affect your score.'],
+                [MapPin, 'Issue markers', 'Select a marker to inspect the problem on your screenshot.'],
+                [Sparkles, 'Suggested fixes', 'Review practical changes and decide what to fix first.'],
+              ].map(([Icon, label, description]) => (
+                <li key={label} className="flex gap-4">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary">
+                    <Icon size={20} />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold">{label}</h3>
+                    <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{description}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {!isAnalyzing && (
+              <div className="border-t pt-5">
+                <button type="button" className="ws-link" onClick={handleDemo}>
+                  View sample report <ArrowUpRight size={17} />
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+    </DashboardLayout>
   );
 }
 
@@ -505,13 +453,16 @@ function AnalyzingState({ title, uploaded, isUrl, device, both, stage }) {
   const activeStep = uploaded ? 1 : 0;
   const steps = [
     isUrl
-      ? { label: 'Capture ' + device + ' page', description: 'Capture the visible design and check accessibility' }
+      ? {
+          label: 'Capture ' + device + ' page',
+          description: 'Capture the visible design and check accessibility',
+        }
       : { label: 'Upload screenshot', description: 'Save your screenshot and design name' },
     { label: 'Analyze design', description: 'Evaluate your screenshot and save recommendations' },
   ];
 
   return (
-    <div className="rounded-2xl border border-primary/20 bg-primary/5 px-5 py-12 sm:px-8 sm:py-16">
+    <div className="rounded-2xl py-6 sm:py-10">
       <div className="flex flex-col items-center text-center">
         <motion.div
           animate={{ rotate: 360 }}
@@ -543,7 +494,7 @@ function AnalyzingState({ title, uploaded, isUrl, device, both, stage }) {
           </span>
         </h2>
 
-        <p className="mt-2 text-xs tabular-nums text-muted-foreground">{seconds}s elapsed</p>
+        <p className="mt-2 text-sm tabular-nums text-muted-foreground">{seconds}s elapsed</p>
         {title && <p className="mt-1 max-w-md truncate text-sm font-medium text-primary">{title}</p>}
 
         <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
