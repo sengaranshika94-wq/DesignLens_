@@ -1,13 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  LayoutDashboard,
-  ScanLine,
-  History,
-  Settings,
-  Menu,
-  X,
-} from 'lucide-react';
+import { LayoutDashboard, ScanLine, History, Settings, Menu, X } from 'lucide-react';
 
 import Logo from '@/components/Logo';
 import { cn } from '@/lib/utils';
@@ -51,7 +44,7 @@ export default function DashboardSidebar({ onNavigate }) {
                 'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200',
                 isActive
                   ? 'bg-primary/10 text-primary'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
               )
             }
           >
@@ -127,18 +120,6 @@ export function DashboardSidebarMobile({ open, onClose }) {
         </>
       )}
     </AnimatePresence>
-  );
-}
-
-export function DashboardSidebarDesktop() {
-  return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-card/50 lg:flex">
-      <div className="flex h-16 items-center border-b border-border px-4">
-        <Logo size="sm" to="/dashboard" />
-      </div>
-
-      <DashboardSidebar />
-    </aside>
   );
 }
 

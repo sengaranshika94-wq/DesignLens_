@@ -6,6 +6,41 @@ const jobs = require("../src/services/captureJobs")
 const handoff = require("../src/services/imageHandoff")
 const { checks } = require("../src/services/cssAudit")
 
+test("late content and scroll reveals settle before capture without exposing hidden UI", async t => {
+    const { chromium } = require("playwright")
+    const { existsSync } = require("node:fs")
+    const { motionControl, settlePage } = require("../src/services/rendering")
+    const channel = process.env.CAPTURE_BROWSER
+    if (!channel && !existsSync(chromium.executablePath())) return t.skip("No local Chromium")
+    const browser = await chromium.launch({ channel, chromiumSandbox: true })
+    try {
+        const page = await browser.newPage({ viewport: { width: 390, height: 720 } })
+        await page.addInitScript(motionControl, false)
+        await page.route("https://example.com/", route => route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html><body>Loading…<script>
+                setTimeout(() => {
+                    document.body.innerHTML = '<main style="height:1600px">Welcome</main>' +
+                        '<section style="opacity:0;height:600px">Projects</section><footer hidden>Hidden</footer>'
+                    const section = document.querySelector('section')
+                    new IntersectionObserver(entries => {
+                        if (entries.some(entry => entry.isIntersecting)) {
+                            setTimeout(() => requestAnimationFrame(() => { section.style.opacity = 1 }), 300)
+                        }
+                    }).observe(section)
+                }, 1100)
+            </script></body>`,
+        }))
+        await page.goto("https://example.com/")
+        await settlePage(page, 7200, false)
+        assert.equal(await page.evaluate(() => scrollY), 0)
+        assert.equal(await page.locator("section").evaluate(node => node.style.opacity), "1")
+        assert.equal(await page.locator("footer").isVisible(), false)
+    } finally {
+        await browser.close()
+    }
+})
+
 test("blank and loading screens cannot become scored reports", async () => {
     const blank = sharp({ create: { width: 300, height: 100, channels: 3, background: "#fff" } })
     await assert.rejects(checkContent(await blank.png().toBuffer(), { content: true }), { incomplete: true })

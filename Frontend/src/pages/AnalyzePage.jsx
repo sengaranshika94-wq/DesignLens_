@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Monitor,
@@ -36,7 +36,8 @@ export default function AnalyzePage() {
   const [stage, setStage] = useState('loading');
   const [runningDevice, setRunningDevice] = useState('desktop');
   const [pair, setPair] = useState(null);
-  const [isUrl, setIsUrl] = useState(true);
+  const { state } = useLocation();
+  const [isUrl, setIsUrl] = useState(state?.input !== 'screenshot');
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);

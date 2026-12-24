@@ -1,3 +1,4 @@
+import BrandWave from './BrandWave';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from 'lucide-react';
@@ -28,21 +29,7 @@ export default function AuthCard({
         aria-labelledby="auth-title"
         className="relative w-full max-w-[476px] overflow-hidden rounded-3xl border border-slate-200 bg-white px-5 py-7 shadow-[0_18px_70px_-28px_#14215630] dark:border-white/10 dark:bg-[#171a23] dark:shadow-black/30 sm:p-10"
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 180 106"
-          fill="none"
-          className="pointer-events-none absolute right-0 top-0 w-[34%] text-[#4963f1]"
-        >
-          {Array.from({ length: 19 }, (_, i) => (
-            <path
-              key={i}
-              stroke="currentColor"
-              strokeOpacity={0.2 + i * 0.028}
-              d={`M ${4 + i * 5} -5 C ${100 + i * 3} 18, ${50 + i * 6} ${108 - i * 3}, 185 ${97 - i * 4}`}
-            />
-          ))}
-        </svg>
+        <BrandWave />
         <Logo size="lg" className="relative text-[22px]" />
         <h1
           id="auth-title"
