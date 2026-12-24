@@ -15,10 +15,10 @@ export default function Hero() {
         <Link className="dl-action" to="/analyze">
           Analyze my website <ArrowRight size={17} />
         </Link>
-        <a className="dl-action dl-secondary" href="#product">
+        <Link className="dl-action dl-secondary" to="/sample-report">
           <MousePointer2 size={16} />
-          Try demo
-        </a>
+          View sample report
+        </Link>
       </div>
     </section>
   );

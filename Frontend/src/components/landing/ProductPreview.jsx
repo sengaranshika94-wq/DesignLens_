@@ -4,16 +4,19 @@ import { Check, ChevronDown, Globe, Menu, Monitor, RotateCcw, Smartphone, ArrowU
 const issues = [
   {
     title: 'Low text contrast',
+    reason: 'The pale text blends into the background, making the studio description easy to miss.',
     tip: 'Darken the description so it stands out against the cream background.',
     points: 8,
   },
   {
     title: 'Unclear button label',
+    reason: 'The label gives visitors little idea of what they will see after clicking.',
     tip: 'Replace “More” with “Explore work” so readers know where the button leads.',
     points: 6,
   },
   {
     title: 'Small navigation text',
+    reason: 'Tiny navigation labels are hard to read, especially on a phone.',
     tip: 'Increase the navigation text size to make the links easier to scan.',
     points: 4,
   },
@@ -60,7 +63,7 @@ export function Sculpture() {
   );
 }
 
-export default function ProductPreview() {
+export default function ProductPreview({ report = false }) {
   const [mobile, setMobile] = useState(false);
   const [selected, setSelected] = useState(0);
   const [fixed, setFixed] = useState([false, false, false]);
@@ -85,7 +88,7 @@ export default function ProductPreview() {
       <div className="flex items-center justify-between gap-2 border-b px-3 py-3 sm:px-6">
         <div className="flex items-center gap-2 text-base font-semibold">
           <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          Interactive demo
+          {report ? 'Sample audit' : 'Interactive demo'}
         </div>
         <div className="hidden items-center gap-2 font-mono text-sm text-muted-foreground sm:flex">
           <Globe size={14} />
@@ -186,6 +189,7 @@ export default function ProductPreview() {
               </button>
               {i === selected && (
                 <div className="px-4 pb-4 pl-12">
+                  {report && <p className="mb-2 text-[15px] leading-6">{issue.reason}</p>}
                   <p className="text-[15px] leading-6 text-muted-foreground">{issue.tip}</p>
                   <button
                     type="button"

@@ -1,6 +1,7 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
+  Info,
   Monitor,
   Smartphone,
   MonitorSmartphone,
@@ -21,7 +22,7 @@ import Button from '@/components/ui/Button';
 import { createDesign, captureDesign } from '@/services/designService';
 import { analyzeDesign } from '@/services/analysisService';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -44,6 +45,14 @@ export default function AnalyzePage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState('');
 
+  const errorPanel = useRef(null);
+  useEffect(() => {
+    if (error && !isAnalyzing) {
+      errorPanel.current?.focus({ preventScroll: true });
+      errorPanel.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error, isAnalyzing]);
+
   const switchInput = (next) => {
     if (next === isUrl) return;
     setIsUrl(next);
@@ -53,9 +62,18 @@ export default function AnalyzePage() {
     setError('');
   };
 
-  const handleDemo = () => {
-    // Demo uses the existing mock results route.
-    navigate('/results');
+  const useScreenshot = () => {
+    if (!title.trim()) {
+      try {
+        const address = url.trim();
+        const host = new URL(/^https?:\/\//i.test(address) ? address : 'https://' + address).hostname;
+        setTitle(host.slice(0, 80));
+      } catch {
+        // The screenshot can still be named manually.
+      }
+    }
+    switchInput(false);
+    requestAnimationFrame(() => document.getElementById('designTitle')?.focus());
   };
 
   const handleFile = (file, invalid = false) => {
@@ -120,6 +138,7 @@ export default function AnalyzePage() {
       return;
     }
 
+    let capturing = false;
     try {
       setError('');
       setIsAnalyzing(true);
@@ -136,12 +155,14 @@ export default function AnalyzePage() {
         setRunningDevice(current);
         setStage('loading');
         if (!designId) {
+          capturing = isUrl;
           const uploaded = isUrl
             ? await captureDesign(url.trim(), trimmedTitle, current, batch?.group, setStage)
             : await createDesign(selectedFile, trimmedTitle);
           if (uploaded.verification) verification.push(uploaded.verification);
           designId = uploaded?.design?._id;
           if (!designId) throw new Error('Missing design ID after upload.');
+          capturing = false;
           setSavedDesignId(designId);
         }
         // Start the second browser capture while Gemini reviews the first image.
@@ -174,15 +195,17 @@ export default function AnalyzePage() {
       }
     } catch (err) {
       if (err.response?.status === 404) setSavedDesignId(null);
-      setError(
+      const message =
         err.response?.data?.error ||
-          err.response?.data?.message ||
-          ([502, 503, 504].includes(err.response?.status)
-            ? 'The analysis service is temporarily unavailable. Check History before retrying in a few minutes.'
-            : err.response?.status === 429
-              ? 'Too many requests. Please wait a few minutes before trying again.'
-              : err.message) ||
-          'Something went wrong while analyzing your design.',
+        err.response?.data?.message ||
+        ([502, 503, 504].includes(err.response?.status)
+          ? 'The analysis service is temporarily unavailable. Check History before retrying in a few minutes.'
+          : err.response?.status === 429
+            ? 'Too many requests. Please wait a few minutes before trying again.'
+            : err.message) ||
+        'Something went wrong while analyzing your design.';
+      setError(
+        capturing && ![400, 401, 403].includes(err.response?.status) ? { capture: true, message } : message,
       );
 
       setIsAnalyzing(false);
@@ -202,12 +225,34 @@ export default function AnalyzePage() {
             {/* Error */}
             {error && (
               <motion.div
+                ref={errorPanel}
+                tabIndex={-1}
                 role="alert"
                 initial={{ opacity: 0, y: -5 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mb-5 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                className="mb-5 scroll-mt-24 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
               >
-                {error}
+                {error.capture ? (
+                  <div className="space-y-3 text-foreground">
+                    <div>
+                      <p className="font-semibold">Could not capture the {runningDevice} page</p>
+                      <p className="mt-1 break-words">{error.message}</p>
+                    </div>
+                    <p>
+                      Open the page in your browser, scroll until the content appears, then take a screenshot.
+                      {pair?.desktop && ' Your desktop capture is saved in History.'}
+                    </p>
+                    <button
+                      type="button"
+                      className="ws-new !h-auto min-h-12 justify-center !px-3 py-2"
+                      onClick={useScreenshot}
+                    >
+                      <ImageIcon size={18} /> Upload a screenshot instead
+                    </button>
+                  </div>
+                ) : (
+                  error
+                )}
               </motion.div>
             )}
 
@@ -299,7 +344,22 @@ export default function AnalyzePage() {
                       ))}
                     </div>
                   </fieldset>
-                  <p className="mt-4 text-sm leading-5 text-muted-foreground">
+                  <div className="mt-4 flex items-start gap-2 rounded-xl bg-secondary p-3 text-sm leading-5">
+                    <Info size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                    <p>
+                      Pages with heavy animations or content that appears on scroll may take longer or leave
+                      gaps in the capture. For a specific frame,{' '}
+                      <button
+                        type="button"
+                        className="font-semibold text-primary underline underline-offset-2"
+                        onClick={useScreenshot}
+                      >
+                        upload a screenshot
+                      </button>
+                      .
+                    </p>
+                  </div>
+                  <p className="mt-3 text-sm leading-5 text-muted-foreground">
                     {device === 'both'
                       ? 'Runs two analyses and saves a separate report for each device. '
                       : ''}
@@ -419,9 +479,9 @@ export default function AnalyzePage() {
             </ul>
             {!isAnalyzing && (
               <div className="border-t pt-5">
-                <button type="button" className="ws-link" onClick={handleDemo}>
+                <Link className="ws-link" to="/sample-report">
                   View sample report <ArrowUpRight size={17} />
-                </button>
+                </Link>
               </div>
             )}
           </aside>

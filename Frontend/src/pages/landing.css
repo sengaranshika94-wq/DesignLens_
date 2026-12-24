@@ -309,6 +309,7 @@
 }
 .dl-description {
   position: relative;
+  padding-right: 14px;
   margin: 3cqw 0;
   max-width: 92%;
   font-size: clamp(13px, 2.3cqw, 17px);

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Suspense, lazy } from 'react';
 import ProtectedRoute from './ProtectedRoute';
 const LandingPage = lazy(() => import('@/pages/LandingPage'));
+const SampleReport = lazy(() => import('@/pages/SampleReport'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/RegisterPage'));
 const AnalyzePage = lazy(() => import('@/pages/AnalyzePage'));
@@ -36,6 +37,7 @@ export default function AppRoutes() {
       <Routes location={location} key={location.pathname}>
         <Route path="/compare/:first/:second" element={<ProtectedRoute><ComparePage /></ProtectedRoute>} />
         <Route path="/" element={<LandingPage />} />
+        <Route path="/sample-report" element={<SampleReport />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route
