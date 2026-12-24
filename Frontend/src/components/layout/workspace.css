@@ -69,6 +69,7 @@
   background: #233ac1;
 }
 .ws-card {
+  min-width: 0;
   border: 1px solid hsl(var(--border));
   background: hsl(var(--card));
   border-radius: 22px;

@@ -175,7 +175,7 @@ export default function DashboardLayout({ children }) {
         </header>
 
         {/* Content */}
-        <main className="flex-1 overflow-y-auto scrollbar-thin">
+        <main className="min-w-0 flex-1">
           <motion.div
             key={location.pathname}
             initial={{
