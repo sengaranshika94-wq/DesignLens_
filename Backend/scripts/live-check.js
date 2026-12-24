@@ -8,13 +8,16 @@ const users = require("../src/models/userModel")
 const designs = require("../src/models/designModel")
 const analyses = require("../src/models/analysisModel")
 const connect = require("../src/config/database")
-const base = "http://localhost:5173/api"
+const concurrent = process.argv.includes("--concurrent")
+const origin = concurrent && process.argv.includes("--hosted")
+    ? "https://design-lens-three.vercel.app" : "http://localhost:5173"
+const base = origin + "/api"
 let cookie, owner, designId
 const username = "qa" + randomUUID().replaceAll("-", "").slice(0, 12)
 const password = "Qa9" + randomUUID()
 
 async function call(path, method = "GET", body, status = 200, anon = false) {
-    const headers = { origin: "http://localhost:5173" }
+    const headers = { origin }
     if (cookie && !anon) headers.cookie = cookie
     if (body && !(body instanceof FormData)) {
         headers["content-type"] = "application/json"
@@ -42,7 +45,7 @@ async function awaitReports(expected) {
 }
 
 async function run() {
-    if (!process.argv.includes("--live")) throw Error("Pass --live to test local servers.")
+    if (!process.argv.includes("--live")) throw Error("Pass --live to run live tests.")
     await call("/ready")
     await connect()
     await call("/auth/getUser", "GET", undefined, 401)
@@ -53,6 +56,7 @@ async function run() {
     await call("/auth/profile", "PATCH", { username: username + "b" })
     assert.equal((await call("/auth/getUser")).user.username, username + "b")
     assert.equal((await call("/analysis/dashboard")).total, 0)
+    if (concurrent) return checkConcurrent()
     if (process.argv.includes("--tracking")) return checkTracking()
     if (process.argv.includes("--studio")) return checkStudio()
     if (process.argv.includes("--consistency")) return checkConsistency()
@@ -706,6 +710,66 @@ async function checkComparison() {
         await browser.close()
         for (const design of await designs.find({ user: owner }))
             await call("/designs/" + design._id, "DELETE")
+    }
+}
+
+async function checkConcurrent() {
+    const browser = await require("playwright").chromium.launch({
+        channel: process.env.CAPTURE_BROWSER || (process.platform === "win32" ? "chrome" : undefined),
+        chromiumSandbox: true,
+    })
+    try {
+        const context = await browser.newContext()
+        context.setDefaultTimeout(60000)
+        await context.addCookies([{ name: "token", value: cookie.slice(cookie.indexOf("=") + 1), url: origin }])
+        const hosts = ["huddle-chatroom.vercel.app", "news.ycombinator.com", "aayam-os.vercel.app"]
+        const tabs = await Promise.all(hosts.map(async host => {
+            const page = await context.newPage()
+            await page.goto(origin + "/analyze", { waitUntil: "domcontentloaded" })
+            await page.locator("#websiteUrl").fill("https://" + host)
+            const mobile = host === "aayam-os.vercel.app"
+            if (mobile) await page.getByText("Mobile", { exact: true }).click()
+            return { page, host, mobile }
+        }))
+        const started = Date.now()
+        const results = await Promise.allSettled(tabs.map(async ({ page, host, mobile }) => {
+            let position, waitMs
+            page.on("response", async response => {
+                if (!response.url().includes("/capture/status/")) return
+                const data = await response.json().catch(() => null)
+                if (data?.position && data.position !== position) {
+                    position = data.position
+                    console.log(host, "queue position", position)
+                }
+                if (data?.waitMs !== undefined) waitMs = data.waitMs
+            })
+            await page.getByRole("button", { name: "Analyze website", exact: true }).click()
+            const viewer = page.getByRole("region", { name: "Screenshot findings" })
+            const alert = page.getByRole("alert").first()
+            await viewer.or(alert).first().waitFor({ timeout: 350000 })
+            if (await alert.isVisible()) throw Error(host + " " + await alert.innerText())
+            const elapsedMs = Date.now() - started
+            const id = page.url().split("/").at(-1)
+            const { analysis } = await call("/analysis/" + id)
+            assert.equal(analysis.design.sourceHost, host)
+            assert.equal(analysis.design.device, mobile ? "mobile" : "desktop")
+            const markers = viewer.locator('button[aria-label^="Finding "]')
+            const count = analysis.issues.filter(issue => !issue.pageWide).length
+            assert.equal(await markers.count(), count)
+            await viewer.locator("img").evaluate(image => image.decode())
+            if (count) await markers.first().click()
+            console.log(host, { waitMs, elapsedMs, score: analysis.overallScore, markers: count })
+            assert.ok(Number.isFinite(waitMs))
+            return { id, position }
+        }))
+        for (const result of results) if (result.status === "rejected") throw result.reason
+        assert.equal(new Set(results.map(item => item.value.id)).size, hosts.length)
+        assert.ok(results.some(item => item.value.position))
+        assert.equal((await call("/analysis/history")).total, hosts.length)
+        console.log("Concurrent browser workflow passed")
+    } finally {
+        await browser.close()
+        for (const design of await designs.find({ user: owner })) await call("/designs/" + design._id, "DELETE")
     }
 }
 

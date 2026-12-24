@@ -459,7 +459,7 @@ test("public page validation handles mixed DNS, local aliases and unusual addres
 
 test("measured elements override guessed positions and unmatched markers use validated coordinates", () => {
     const { positionIssue } = require("../src/services/ai.service")
-    const { cleanElements } = require("../src/services/capture")
+    const { cleanElements } = require("../src/services/browserRender")
     const elements = cleanElements([{ tag: "button", label: "Explore", x: 45, y: 20, w: 12, h: 7 },
         { tag: "p", label: "Bad", x: -1, y: 5, w: 4, h: 5 }])
     assert.equal(elements.length, 1)
@@ -539,7 +539,7 @@ test("quoted text corrects mismatched IDs and ambiguous matches remain approxima
 })
 
 test("dense pages keep measurements from the top through the footer", () => {
-    const { cleanElements } = require("../src/services/capture")
+    const { cleanElements } = require("../src/services/browserRender")
     const links = Array.from({ length: 300 }, (_, i) => ({
         tag: "a", label: String(i), x: 50, y: i / 3, w: 12, h: 0.2,
     }))

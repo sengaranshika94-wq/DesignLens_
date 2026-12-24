@@ -535,7 +535,9 @@ function AnalyzingState({ title, uploaded, isUrl, device, both, stage }) {
             {uploaded
               ? 'Analyzing your design...'
               : isUrl
-                ? captureStages[stage] || 'Capturing website...'
+                ? stage?.position
+                  ? `Waiting for the browser · Queue position ${stage.position}`
+                  : captureStages[stage] || 'Capturing website...'
                 : 'Uploading screenshot...'}
           </span>
         </h2>

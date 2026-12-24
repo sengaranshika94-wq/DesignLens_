@@ -30,8 +30,10 @@ async function startServer() {
             app.locals.draining = true
             log("server_draining")
             const remaining = stopWorker?.()
+            require("./src/services/capture").stop()
             server.close(async () => {
                 await remaining
+                await require("./src/services/captureJobs").drain()
                 await mongoose.disconnect().catch((error) => failure("disconnect_failed", error))
             })
             setTimeout(() => process.exit(1), 30000).unref()

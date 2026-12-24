@@ -31,7 +31,7 @@ test("browser launch failures return a service error without leaking internal pa
         if (launch.mock.callCount() === 0) throw new Error("Timeout launching browser")
         throw new Error("Executable doesn't exist at /private/path")
     })
-    const { captureWebsite } = require("../src/services/capture")
+    const { captureWebsite } = require("../src/services/browserRender")
     await assert.rejects(captureWebsite("https://example.com"), error =>
         error.status === 503 && error.message.includes("capture browser") && !error.message.includes("/private"))
     assert.equal(launch.mock.callCount(), 2)

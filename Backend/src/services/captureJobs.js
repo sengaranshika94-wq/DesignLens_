@@ -9,8 +9,12 @@ function start(owner, work) {
     const id = randomUUID()
     const job = { owner: String(owner), stage: "loading", started: Date.now() }
     jobs.set(id, job)
-    Promise.resolve()
-        .then(() => work(stage => { job.stage = stage }))
+    job.done = Promise.resolve()
+        .then(() => work((stage, position, waitMs) => {
+            job.stage = stage
+            job.position = position || undefined
+            if (waitMs !== undefined) job.waitMs = waitMs
+        }))
         .then(({ design, verification }) => {
             job.result = { design: { _id: design._id }, verification }
         })
@@ -33,8 +37,12 @@ function status(req, res) {
     if (!job || job.owner !== String(req.user.id))
         return res.status(404).json({ message: "Capture session expired. Check History for the saved design." })
     if (job.error) return res.status(job.error.status).json({ message: job.error.message })
-    if (job.result) return res.status(200).json(job.result)
-    return res.status(202).json({ stage: job.stage, elapsedMs: Date.now() - job.started })
+    if (job.result) return res.status(200).json({ ...job.result, waitMs: job.waitMs })
+    return res.status(202).json({ stage: job.stage, position: job.position, waitMs: job.waitMs, elapsedMs: Date.now() - job.started })
 }
 
-module.exports = { start, status }
+function drain() {
+    return Promise.allSettled(Array.from(jobs.values(), job => job.done))
+}
+
+module.exports = { start, status, drain }

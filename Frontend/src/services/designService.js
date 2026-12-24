@@ -29,7 +29,8 @@ export async function captureDesign(url, title, device = 'desktop', captureGroup
   }, { timeout: onProgress ? 60000 : 150000 });
   const { job } = response.data;
   if (!job) return response.data;
-  const deadline = Date.now() + 160000;
+  // Allow the server's bounded queue wait in addition to rendering and storage.
+  const deadline = Date.now() + 280000;
   let failures = 0;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 1300));
@@ -37,7 +38,9 @@ export async function captureDesign(url, title, device = 'desktop', captureGroup
       const status = await api.get('/designs/capture/status/' + encodeURIComponent(job), { timeout: 15000 });
       if (status.status !== 202) return status.data;
       failures = 0;
-      onProgress?.(status.data.stage);
+      onProgress?.(status.data.stage === 'queued' && status.data.position
+        ? { position: status.data.position }
+        : status.data.stage);
     } catch (error) {
       if ((error.response && ![502, 503, 504].includes(error.response.status)) || ++failures > 2)
         throw error;
