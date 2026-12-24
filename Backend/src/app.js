@@ -32,11 +32,6 @@ if (serverless) {
         }
         next()
     })
-} else if (process.env.RENDER === "true" && !process.env.CAPTURE_WORKER_URL) {
-    // During cutover Render can still serve existing clients alongside the authenticated renderer.
-    app.use("/internal/renderer", require("./workerApp").workerApp(
-        require("./services/capture"), require("./config/rendererKey")(),
-    ))
 }
 app.get("/api/ready", async (_req, res) => {
     res.set("Cache-Control", "no-store")

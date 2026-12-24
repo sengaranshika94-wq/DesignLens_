@@ -1,9 +1,10 @@
 require("dotenv").config({ quiet: true })
 const { validateEnvironment } = require("./src/config/runtime")
 const { log, failure } = require("./src/config/log")
-const mongoose = require("mongoose")
+
 
 async function startServer() {
+    const mongoose = require("mongoose")
     let port
     try {
         port = validateEnvironment()
@@ -47,4 +48,12 @@ async function startServer() {
 }
 
 if (process.env.VERCEL === "1") module.exports = require("./src/app")
-else startServer()
+else if (process.env.SERVICE_ROLE === "renderer" ||
+    (!process.env.SERVICE_ROLE && process.env.RENDER_EXTERNAL_HOSTNAME === "designlens-bf97.onrender.com")) {
+    // Reuse the existing free host without loading the API, MongoDB or model clients.
+    process.env.CAPTURE_WORKER_TOKEN = require("./src/config/rendererKey")()
+    for (const key of ["MONGO_URI", "JWT_SECRET", "GEMINI_API_KEY", "IMAGEKIT_PVT_KEY", "REDIS_PASSWORD"])
+        delete process.env[key]
+    process.env.HOST ||= "0.0.0.0"
+    require("./worker")
+} else startServer()

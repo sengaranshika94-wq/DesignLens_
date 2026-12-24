@@ -333,6 +333,11 @@ async function render(input, signal, device, verifyOnly, progress, lightweight, 
             (process.platform === "win32" && !existsSync(chromium.executablePath()) ? "chrome" : undefined),
         proxy: { server: "http://127.0.0.1:1" },
         args: [
+            ...(process.env.RENDER === "true" ? [
+                "--num-raster-threads=1",
+                "--disable-accelerated-2d-canvas",
+                "--disable-smooth-scrolling",
+            ] : []),
             "--disable-quic",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-background-networking",
