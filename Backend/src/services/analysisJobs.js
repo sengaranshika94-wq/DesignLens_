@@ -8,7 +8,7 @@ const { failure } = require("../config/log")
 
 const delays = [60, 300, 900]
 const clear = { analysisJob: 1, runId: 1, retryAt: 1, retryCount: 1 }
-const projection = "+captureElements +runId +retryCount"
+const projection = "+captureElements +runId +retryCount +imageDigest"
 let unavailableUntil = 0
 const pending = new Map()
 

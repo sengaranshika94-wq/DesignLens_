@@ -6,6 +6,15 @@ const element = { tag: "a", label: "Sign in", x: 10, y: 20, w: 12, h: 3, metrics
 const design = { user: "owner", sourceHost: "example.org", device: "desktop", captureElements: [element] }
 const suggestion = { severity: "high", category: "Layout" }
 
+test("saved image identity survives CDN encoding changes without reusing changed content", () => {
+    const captured = { ...design, imageDigest: "original-upload-digest" }
+    const key = feedbackKey(captured, Buffer.from("original encoding"))
+    assert.equal(feedbackKey(captured, Buffer.from("CDN encoding")), key)
+    assert.notEqual(feedbackKey({ ...captured, imageDigest: "new-capture" }, Buffer.from("CDN encoding")), key)
+    assert.notEqual(feedbackKey({ ...captured, user: "another-owner" }, Buffer.from("CDN encoding")), key)
+    assert.notEqual(feedbackKey({ ...captured, captureElements: [] }, Buffer.from("CDN encoding")), key)
+})
+
 test("fresh content and different model suggestions cannot change unchanged measured scores", () => {
     const first = score(design, [])
     const changed = { ...design, captureElements: [{ ...element, label: "Log in" }, element] }

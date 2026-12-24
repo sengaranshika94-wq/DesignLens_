@@ -6,7 +6,7 @@ function feedbackKey(design, image) {
     return createHash("sha256")
         .update(
             JSON.stringify([
-                "feedback-v3",
+                design.imageDigest ? "feedback-v4" : "feedback-v3",
                 String(design.user),
                 design.sourceHost,
                 design.device,
@@ -14,7 +14,9 @@ function feedbackKey(design, image) {
                 design.captureElements || [],
             ]),
         )
-        .update(image)
+        // The capture handoff and the image CDN can encode the same saved image differently.
+        // Use the digest recorded at upload so retries retain the original image identity.
+        .update(design.imageDigest || image)
         .digest("hex")
 }
 

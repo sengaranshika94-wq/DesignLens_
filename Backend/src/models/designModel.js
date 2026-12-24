@@ -29,6 +29,7 @@ const designSchema = new mongoose.Schema(
         runId: { type: mongoose.Schema.Types.ObjectId, select: false },
         analysisJob: { type: String, select: false },
         imagekitFileId: { type: String, select: false },
+        imageDigest: { type: String, select: false },
         screenshotUrl: {
             type: String,
             default: "",

@@ -3,7 +3,7 @@ const designModel = require("../models/designModel")
 const imagekit = require("../config/imagekit")
 
 const analysisModel = require("../models/analysisModel")
-const { randomUUID } = require("node:crypto")
+const { randomUUID, createHash } = require("node:crypto")
 
 const { captureWebsite } = require("../services/capture")
 const { pageKey }=require("../services/verification")
@@ -99,10 +99,12 @@ async function storeDesign(owner, buffer, extension, title, capture = {},verific
             ...capture,
             screenshotUrl: upload.url,
             imagekitFileId: upload.fileId,
+            imageDigest: createHash("sha256").update(buffer).digest("hex"),
         })
         require("../services/imageHandoff").remember(design, buffer)
         const result = design.toObject()
         delete result.imagekitFileId
+        delete result.imageDigest
         delete result.fixImages
         delete result.pageKey
         delete result.finalKey
