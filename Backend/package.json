@@ -7,13 +7,15 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "lint": "biome lint --diagnostic-level=warn --error-on-warnings src test scripts server.js",
+    "lint": "biome lint --diagnostic-level=warn --error-on-warnings src test scripts server.js worker.js",
     "format": "biome format --write src test scripts server.js",
     "test": "node --test",
     "test:live": "node scripts/live-check.js --live",
+    "test:worker": "node scripts/check-worker.js",
     "postinstall": "node scripts/install-browser.js",
     "install:browser": "playwright install chromium",
     "start": "node server.js",
+    "worker": "node worker.js",
     "dev": "node --watch server.js"
   },
   "keywords": [],

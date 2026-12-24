@@ -118,4 +118,7 @@ function createQueue({ spawn = () => new Worker(require.resolve("./browserWorker
     return { captureWebsite, stop }
 }
 
-module.exports = { ...createQueue(), createQueue }
+const queue = process.env.CAPTURE_WORKER_URL
+    ? require("./remoteCapture").remoteQueue(process.env.CAPTURE_WORKER_URL, process.env.CAPTURE_WORKER_TOKEN)
+    : createQueue()
+module.exports = { ...queue, createQueue }
